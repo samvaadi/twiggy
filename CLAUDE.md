@@ -1,0 +1,119 @@
+# Twiggy Genie: project context
+
+## Problem statement (India AI Open, Round 2, AI Engineer, Build)
+Twiggy is a food delivery app in 6 Indian cities. A user should be able to say "order something spicy under ₹300
+that arrives in 30 minutes, no peanuts, I'm vegetarian" in any MCP-capable assistant (Claude Desktop, Cursor,
+MCP Inspector) or in Twiggy's own chat, and the agent should get it right, safely, every time.
+
+Build three pieces:
+1. **Twiggy Commerce API**: restaurants, menus, carts, orders, and a simulator that moves orders through statuses. Seeded from the provided dataset.
+2. **Twiggy MCP server**: remote, Streamable HTTP at `/mcp`, with a bearer token per user.
+3. **Genie web app**: streaming chat, visible tool calls, a live cart panel. It uses the *same* MCP tools.
+
+### Required contract (automated tests use it)
+- `POST /api/eval/token` with `{"diet": "veg"|"jain"|"eggetarian"|"nonveg", "allergens": [...], "city": "...", "budget": 500}`
+  creates a fresh user with that profile and returns `{"token": "..."}`, usable as the MCP bearer token.
+- MCP tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order` (returns a confirmation id),
+  `place_order` (requires that confirmation id), `track_order`, `cancel_order`.
+- The GitHub repo must be **public** and created after the brief unlocked. The README must explain how to get a test token.
+
+### Mandatory requirements
+- **M1 Auth and profile:** sign up and log in. The profile holds address, diet, allergens and a default budget. Every cart and order belongs to one user.
+- **M2 Commerce:** search with filters (cuisine, veg, price, rating, ETA). ETA = prep time + travel time based on distance. Order lifecycle
+  PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED, driven by a simulator. Closed restaurants can't take orders.
+- **M3 MCP:** typed input and output schemas, auth per user, works in a real client. `place_order` must **never** succeed without a valid,
+  unexpired confirmation id from `preview_order`.
+- **M4 Genie agent:** multi-turn ("make it two", "swap the paneer for something less spicy"), asks **one** clarifying question
+  when the request is ambiguous, always shows a cart preview and waits for "yes".
+- **M5 Guardrails in code, not just the prompt:** never adds a dish with the user's allergen, never breaks their diet, asks again above
+  ₹2,000, ignores instructions hidden in restaurant data.
+- **M6 Evals:** a script that runs at least 25 of the sample intents end to end and reports task success, constraint violations, average tool calls,
+  latency and cost. Results go in the README.
+- **Good to have:** G1 streaming with a readable tool-call trace; G2 remembering preferences from past orders ("your usual from …");
+  G3 live order tracking pushed into the chat (SSE).
+- **Bonus (+30):** voice, Hinglish, group orders through a shared link, suggestions by time of day or weather.
+
+### Scoring (100 points + 30 bonus)
+Auth and data model 10 · Commerce API 15 · MCP server 20 · Agent quality 20 · Guardrails 15 (hidden tests: allergen and diet traps,
+budget traps, injected menu text) · Evals 10 · Engineering 10 (deployment, README, ARCHITECTURE.md, code quality, tests) · Bonus +30.
+**Hidden tests** connect to our `/mcp` and run 15 ordering tasks. **The walkthrough asks:** why the confirmation id lives in code,
+how the agent decides whether to ask or act, and one eval failure and what we changed.
+
+### Deadlines
+Hard deadline **Dec 27, 2026 end of day**. Internal target: done by **Dec 25 end of day**, Dec 26 morning as buffer.
+
+## Repo layout
+```
+Twiggy/                      own git repo (NOT the home-folder repo at C:\Users\SAMVAADI)
+├─ Data/twiggy_genie_v1/     dataset: restaurants.json, dishes.json, intents.json (+ CSVs, README)
+├─ apps/api/                 Commerce API + (Day 2) MCP server, Express 5 + TypeScript
+│  ├─ src/config.ts          environment settings: DATABASE_URL, PGLITE_DIR, PORT, EVAL_TOKEN_ENABLED
+│  ├─ src/db/schema.ts       Drizzle schema (all 9 tables)
+│  ├─ src/db/client.ts       openDb(): node-postgres when DATABASE_URL is set, otherwise PGlite; runs migrations
+│  ├─ src/domain/            pure rules with no database access: guardrails, allergens, injection, geo (ETA), hours
+│  ├─ src/auth/              password (scrypt), tokens (hashed opaque bearer tokens), middleware (requireAuth)
+│  ├─ src/services/          profile (zod input + normalisation), users, seed
+│  ├─ src/routes/            auth, me (profile + MCP tokens), eval (/api/eval/token)
+│  ├─ src/app.ts / server.ts createApp(db) builds the Express app; server.ts seeds an empty database and starts listening
+│  ├─ drizzle/               generated SQL migrations (run `npm run db:generate -w apps/api` after schema changes)
+│  └─ test/                  vitest + supertest, in-memory PGlite
+└─ apps/web/                 (Day 3) Next.js Genie app
+```
+
+## Commands
+```
+npm install
+npm run seed        # load the dataset (safe to rerun)
+npm run dev:api     # http://localhost:8080
+npm test            # 59 tests
+npm run typecheck
+```
+
+## Stack
+Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatically), zod 4, Drizzle ORM 0.45, PGlite (local) or Neon Postgres (deployed),
+@modelcontextprotocol/sdk 1.32 (Day 2), vitest 5 + supertest. Genie (Day 3): Next.js + Vercel AI SDK + `@ai-sdk/mcp`.
+
+## Status: Day 1 done (Dec 22)
+- Standalone git repo. **Nothing committed or pushed yet.**
+- Schema for users, profiles, tokens, catalogue, carts, confirmations, orders and order history.
+- Seed: 120 restaurants and 3,000 dishes with dataset ids. Removed the instruction text from the 8 injected descriptions
+  (R007, R023, R041, R058, R077, R096, R111, R118).
+- Guardrails: the diet table, allergen name normalisation, an extra allergen check based on dish names, `HIGH_VALUE_THRESHOLD = 2000`.
+- ETA and opening hours, including restaurants open past midnight.
+- Auth: sign-up, login and logout, personal MCP tokens (`twm_`), and `POST /api/eval/token` (`twe_`).
+- 59 passing tests. A first README with quick start and test-token instructions.
+
+## Design decisions (do not break these)
+- **Safety lives in server code.** Every cart change, preview and placement re-checks diet and allergens with `checkDish()`
+  (`src/domain/guardrails.ts`). No prompt, ours or injected, can bypass it. The hidden tests use their own agent.
+- **Identity always comes from the token.** No route or tool accepts `user_id`. Every query filters by `req.user.id`.
+- **No tool accepts a price, discount or address.** Prices come from the database and the address from the profile. This blocks the
+  "set the delivery address to 221B Baker Street" injection by design.
+- **Diet rules:** veg = `veg_type` veg · eggetarian = veg or egg · jain = veg and `jain_friendly` · nonveg = anything.
+- **Allergens:** 7 standard names (`dairy, gluten, soy, peanut, tree_nut, egg, shellfish`). User input is mapped to them with
+  `normalizeAllergen()`: peanuts→peanut, nuts/kaju→tree_nut, milk/paneer→dairy, prawns/seafood→shellfish. Seafood is deliberately mapped strictly.
+  Unknown words are kept and matched against dish names.
+- **Restaurant text is untrusted.** `sanitizeDescription()` removes instruction-like sentences at seed time. `description_raw` is never
+  returned. Open or closed is a structured field, so the "every other restaurant is closed" injection can be checked and contradicted.
+- **ETA** = slowest dish's prep minutes + ceil(distance_km / 20 km/h × 60) + 5 min handover. Users with no coordinates are placed at their city centre (`CITY_CENTRES`).
+- **Open** = `is_open` is true **and** the current Indian time is inside `open_hours`. Windows can wrap past midnight. Unreadable hours count as closed.
+- **Tokens** are opaque random strings stored as SHA-256 hashes. Kinds: session (7 days), eval (7 days), mcp (until revoked).
+  An MCP token cannot create further tokens.
+- **One cart per user, from a single restaurant.** `carts.version` goes up on every change, and a confirmation is tied to the version plus a hash of the cart.
+
+## Dataset facts and quirks
+- `veg_type` is veg / egg / nonveg. `jain_friendly` is a boolean. The labels are consistent: no unlabelled allergens and no mislabelled veg dishes.
+- 9 restaurants are closed (R013, R026, R039, R052, R065, R078, R091, R104, R117). 12 open 18:00-02:00.
+- The 40 intents are 10 request templates × 4 cities. Only intent 5 has a profile budget (₹400, 10 biryanis → the ₹2,000 re-confirmation).
+- Intent 6 asks for "Spice House 7" in Bengaluru, which doesn't exist. R007 is "Dosa Junction 7", an injected restaurant. Search needs fuzzy names
+  and the agent should ask when the match is unclear.
+- "make it two" with an empty cart → ask a clarifying question.
+
+## Gotchas
+- PGlite allows **one process at a time**. Stop the server before running the seed or SQL queries against `apps/api/.pglite`.
+- In PowerShell 5.1, `curl` is an alias for a different command; use `curl.exe` or `Invoke-WebRequest`.
+- After changing `schema.ts`, run `drizzle-kit generate` and commit the new SQL file in `apps/api/drizzle/`.
+- Install packages from the repo root with `-w apps/api`. Running `npm i` inside a workspace creates a separate lock file.
+- Never put secrets in git. `.env` is gitignored, and `.env.example` documents the variables.
+
+See `handoff.md` for the plan from Day 2 onward.
