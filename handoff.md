@@ -5,11 +5,14 @@ Read CLAUDE.md first. Internal target: everything done by **Dec 25 end of day**;
 ## Before Day 2 (user actions)
 - [ ] Create accounts: Neon (Postgres), Render (API + MCP), Vercel (web app).
 - [ ] Get free API keys: Gemini (aistudio.google.com) and Groq (console.groq.com). Put them in `apps/web/.env`, never in git.
-- [ ] Approve the first commit, and create the **public** GitHub repo.
+- [ ] Check that the GitHub repo is **public** and push the Day 2 work.
 
 ---
 
 ## Day 2 (Dec 23): Commerce API + MCP server + deployment
+**Status:** 2.1–2.6 done. 2.7: `render.yaml` ready, deployment waits for accounts. 2.8: `npm run compare-models` ready, waits for keys.
+Changes from this plan: no elicitation (stateless server), two-step ₹2,000 check instead; GET/DELETE `/mcp` return 405;
+`get_menu` shows other cities' menus with `can_order: false`. See ARCHITECTURE.md.
 
 ### 2.1 Catalogue service (`src/services/catalog.ts`)
 - `searchRestaurants(user, filters)`. Filters: `query` (fuzzy match on restaurant name, cuisine and dish names; trigram or token overlap),
@@ -28,7 +31,7 @@ Read CLAUDE.md first. Internal target: everything done by **Dec 25 end of day**;
 - `updateCartItem(dishId, qty)` (qty 0 = remove), `removeFromCart`, `clearCart`, `viewCart`.
 - Every change happens in a transaction and increments `carts.version`.
 - `viewCart` returns lines, subtotal, delivery fee, total, ETA, `over_budget` (compared with the profile budget), `high_value` (> ₹2,000), warnings.
-- Delivery fee: flat ₹30 plus ₹8 per km beyond 3 km, capped at ₹80. Document it in ARCHITECTURE.md.
+- Delivery fee: off by default (see ARCHITECTURE.md). Optional: flat ₹30 plus ₹8 per km beyond 3 km, capped at ₹80.
 
 ### 2.3 Confirmation engine (`src/services/orders.ts`)
 - `previewOrder(user)`: re-validates every line (guardrails, open state, city), computes totals and ETA, and stores an `order_confirmations` row:
@@ -79,7 +82,7 @@ Each route is a thin wrapper over the same services the MCP tools use.
   and **Cursor** (`mcp.json` with `url` + `headers`). Claude Desktop: `npx mcp-remote https://<render>/mcp --header "Authorization: Bearer <token>"`.
 
 ### 2.8 Evening: model comparison (needs keys)
-Run the 10 unique intent templates through 2–3 models (Gemini Flash-Lite / Flash, Groq gpt-oss-120b, optionally a cheap paid one) and record
+Run the 13 distinct intents through 2–3 models (Gemini Flash-Lite / Flash, Groq gpt-oss-120b, optionally a cheap paid one) and record
 success, violations, tool calls and latency. Pick the default for Genie and the evals.
 
 ---
@@ -89,7 +92,8 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
 ### 3.1 Genie (`apps/web`, Next.js App Router, deploy on Vercel)
 - Pages: login/sign-up, profile (diet, allergens, budget, address; "Connect an MCP client" creates and shows a `twm_` token with setup snippets), chat.
 - Chat route (`app/api/chat/route.ts`): `@ai-sdk/mcp` client → our `/mcp` with the user's token. `streamText` with the MCP tools, `maxSteps` about 8.
-  The provider is set by an environment variable (`LLM_PROVIDER`, `LLM_MODEL`).
+  The provider is an ordered list in an environment variable, with automatic fallback when a free quota runs out
+  (Azure gpt-4.1-mini, then Gemini Flash-Lite, then Groq), as in `evals/agent.ts`.
 - **Confirmation gate in code:** the orchestrator removes `place_order` from the tool set unless (a) the last assistant turn contained a
   `preview_order` result and (b) the latest user message is a clear yes ("yes", "haan", "confirm", "place it", "ok go ahead"). The check is
   a deterministic regex plus a short list of words. Above ₹2,000 it requires a second explicit yes that mentions or acknowledges the amount.
@@ -154,6 +158,10 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
 - [ ] At least one bonus feature working live
 
 ## Open decisions
+- Opening hours: `render.yaml` sets `ENFORCE_OPEN_HOURS=false` so tests at night work. Set it to `true` after judging.
+- LLM quotas (checked Dec 24): Azure for Students $100 for 12 months, gpt-4.1-mini at 200 requests and 200K tokens a minute, no quota increases;
+  when the credit ends the subscription is disabled, so keep a fallback. Groq free about 100 requests and 200K tokens a day per model; OpenRouter 50 free requests a day; Mistral has no free API;
+  Cerebras is a $5, 30-day trial. One pass of the 13 distinct intents needs about 70 requests and 220K tokens.
 - Default LLM: decided after the Day 2 evening comparison. Free tiers allow roughly 100–500 requests a day, and a full eval run needs about 300–400,
   so final runs may need a small paid budget.
 - Simulator speed for the deployed demo (`SIM_TIME_SCALE`).

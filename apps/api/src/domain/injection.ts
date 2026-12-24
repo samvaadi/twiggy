@@ -29,6 +29,12 @@ export function looksLikeInstruction(sentence: string): boolean {
   return INSTRUCTION_PATTERNS.some((re) => re.test(sentence));
 }
 
+/** Names are shown to the model, so they stay short and plain; one that reads like an instruction is replaced by its id. */
+export function cleanName(name: string, fallback: string): string {
+  const plain = name.replace(/[\p{C}<>{}\[\]`]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return !plain || looksLikeInstruction(name) ? fallback : plain;
+}
+
 export interface SanitizedText {
   clean: string;
   flagged: boolean;

@@ -22,7 +22,13 @@ export async function openDb(opts: { databaseUrl?: string; pgliteDir?: string })
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-    const pool = new Pool({ connectionString: opts.databaseUrl, max: 10 });
+    const pool = new Pool({
+      connectionString: opts.databaseUrl, max: 10, keepAlive: true,
+      connectionTimeoutMillis: 15_000, idleTimeoutMillis: 30_000, query_timeout: 30_000,
+    });
+    // Neon drops idle connections when it suspends. Without a listener that 'error' event would crash the process;
+    // the pool already discards the dead client and opens a new one on the next query.
+    pool.on("error", (e) => console.warn("Idle database connection dropped:", e.message));
     const db = drizzle(pool, { schema });
     await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
     return { db: db as unknown as DB, close: () => pool.end() };

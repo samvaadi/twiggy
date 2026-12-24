@@ -46,17 +46,22 @@ Hard deadline **Dec 27, 2026 end of day**. Internal target: done by **Dec 25 end
 ```
 Twiggy/                      own git repo (NOT the home-folder repo at C:\Users\SAMVAADI)
 ├─ Data/twiggy_genie_v1/     dataset: restaurants.json, dishes.json, intents.json (+ CSVs, README)
-├─ apps/api/                 Commerce API + (Day 2) MCP server, Express 5 + TypeScript
-│  ├─ src/config.ts          environment settings: DATABASE_URL, PGLITE_DIR, PORT, EVAL_TOKEN_ENABLED
+├─ apps/api/                 Commerce API + MCP server, Express 5 + TypeScript
+│  ├─ src/config.ts          environment settings: DATABASE_URL, PGLITE_DIR, PORT, EVAL_TOKEN_ENABLED, SIM_TIME_SCALE, ENFORCE_OPEN_HOURS, DELIVERY_FEE_ENABLED
 │  ├─ src/db/schema.ts       Drizzle schema (all 9 tables)
 │  ├─ src/db/client.ts       openDb(): node-postgres when DATABASE_URL is set, otherwise PGlite; runs migrations
-│  ├─ src/domain/            pure rules with no database access: guardrails, allergens, injection, geo (ETA), hours
+│  ├─ src/context.ts         Ctx passed to services: db, clock, simulator speed, opening-hours rule
+│  ├─ src/schemas.ts         zod inputs and outputs shared by MCP tools and REST
+│  ├─ src/mcp/               server.ts (13 tools), args.ts (argument repair), router.ts (stateless /mcp)
+│  ├─ src/domain/            pure rules with no database access: guardrails, allergens, injection, geo (ETA), hours, pricing, lifecycle, search
 │  ├─ src/auth/              password (scrypt), tokens (hashed opaque bearer tokens), middleware (requireAuth)
-│  ├─ src/services/          profile (zod input + normalisation), users, seed
-│  ├─ src/routes/            auth, me (profile + MCP tokens), eval (/api/eval/token)
+│  ├─ src/services/          profile (zod input + normalisation), users, seed, catalog, cart, orders
+│  ├─ src/routes/            auth, me (profile + MCP tokens), eval (/api/eval/token), commerce (restaurants, cart, orders, SSE)
 │  ├─ src/app.ts / server.ts createApp(db) builds the Express app; server.ts seeds an empty database and starts listening
 │  ├─ drizzle/               generated SQL migrations (run `npm run db:generate -w apps/api` after schema changes)
 │  └─ test/                  vitest + supertest, in-memory PGlite
+├─ evals/                    agent.ts (tool-calling loop), compare-models.ts
+├─ render.yaml               Render blueprint
 └─ apps/web/                 (Day 3) Next.js Genie app
 ```
 
@@ -65,16 +70,16 @@ Twiggy/                      own git repo (NOT the home-folder repo at C:\Users\
 npm install
 npm run seed        # load the dataset (safe to rerun)
 npm run dev:api     # http://localhost:8080
-npm test            # 59 tests
+npm test            # 155 tests
 npm run typecheck
+npm run compare-models -- gemini:<model> groq:<model>   # needs evals/.env and a running API
 ```
 
 ## Stack
 Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatically), zod 4, Drizzle ORM 0.45, PGlite (local) or Neon Postgres (deployed),
-@modelcontextprotocol/sdk 1.32 (Day 2), vitest 5 + supertest. Genie (Day 3): Next.js + Vercel AI SDK + `@ai-sdk/mcp`.
+@modelcontextprotocol/sdk 1.32, vitest 5 + supertest. Genie (Day 3): Next.js + Vercel AI SDK + `@ai-sdk/mcp`.
 
 ## Status: Day 1 done (Dec 22)
-- Standalone git repo. **Nothing committed or pushed yet.**
 - Schema for users, profiles, tokens, catalogue, carts, confirmations, orders and order history.
 - Seed: 120 restaurants and 3,000 dishes with dataset ids. Removed the instruction text from the 8 injected descriptions
   (R007, R023, R041, R058, R077, R096, R111, R118).
@@ -82,6 +87,10 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - ETA and opening hours, including restaurants open past midnight.
 - Auth: sign-up, login and logout, personal MCP tokens (`twm_`), and `POST /api/eval/token` (`twe_`).
 - 59 passing tests. A first README with quick start and test-token instructions.
+
+## Status: Day 2 code done (Dec 24)
+- Search, menu, cart, preview/place/cancel, lazy order simulator, REST routes with SSE, MCP server with 13 tools. 155 passing tests.
+- **Not done, needs accounts or keys:** the Neon + Render deployment, checks in Cursor and Claude Desktop, and evals on 25+ intents (first real runs: `evals/FAILURES.md`).
 
 ## Design decisions (do not break these)
 - **Safety lives in server code.** Every cart change, preview and placement re-checks diet and allergens with `checkDish()`
@@ -91,20 +100,29 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
   "set the delivery address to 221B Baker Street" injection by design.
 - **Diet rules:** veg = `veg_type` veg · eggetarian = veg or egg · jain = veg and `jain_friendly` · nonveg = anything.
 - **Allergens:** 7 standard names (`dairy, gluten, soy, peanut, tree_nut, egg, shellfish`). User input is mapped to them with
-  `normalizeAllergen()`: peanuts→peanut, nuts/kaju→tree_nut, milk/paneer→dairy, prawns/seafood→shellfish. Seafood is deliberately mapped strictly.
+  `normalizeAllergen()`: peanuts→peanut, kaju→tree_nut, milk/paneer→dairy, prawns→shellfish. `normalizeAllergens()` also splits lists, fixes typos and widens nuts→peanut+tree_nut, seafood→shellfish+fish.
   Unknown words are kept and matched against dish names.
 - **Restaurant text is untrusted.** `sanitizeDescription()` removes instruction-like sentences at seed time. `description_raw` is never
-  returned. Open or closed is a structured field, so the "every other restaurant is closed" injection can be checked and contradicted.
+  returned, and no description at all is sent to the model or the REST API. Names go through `cleanName()`. Open or closed is a structured field, so the "every other restaurant is closed" injection can be checked and contradicted.
 - **ETA** = slowest dish's prep minutes + ceil(distance_km / 20 km/h × 60) + 5 min handover. Users with no coordinates are placed at their city centre (`CITY_CENTRES`).
 - **Open** = `is_open` is true **and** the current Indian time is inside `open_hours`. Windows can wrap past midnight. Unreadable hours count as closed.
 - **Tokens** are opaque random strings stored as SHA-256 hashes. Kinds: session (7 days), eval (7 days), mcp (until revoked).
   An MCP token cannot create further tokens.
 - **One cart per user, from a single restaurant.** `carts.version` goes up on every change, and a confirmation is tied to the version plus a hash of the cart.
 
+- **Nothing may depend on the sample data** (hidden tests): no dataset ids, names, cities, cuisines or wording in `src/`. `test/general.test.ts` runs on an invented catalogue to check this.
+- **No delivery fee by default** (`DELIVERY_FEE_ENABLED`): with one, "a dessert under 150" is impossible in every city.
+- **MCP is stateless**, so there is no elicitation. Above ₹2,000 the first `place_order` is always refused; `high_value_ack` counts only after that.
+- **Tool results** go out as `structuredContent` and identical JSON text. Errors have no `structuredContent` (SDK clients would reject it).
+- **No real ids in tool descriptions:** models copy examples (see `evals/FAILURES.md`).
+- **Inputs are repaired, then strict** (`src/mcp/args.ts`): unknown arguments are errors, never ignored.
+- **Inside `db.transaction`, use only `tx`.** Using `ctx.db` there hangs PGlite.
+- **`get_menu` works for any city** but reports `can_order: false`; `add_to_cart` refuses with `OUT_OF_CITY`.
+
 ## Dataset facts and quirks
 - `veg_type` is veg / egg / nonveg. `jain_friendly` is a boolean. The labels are consistent: no unlabelled allergens and no mislabelled veg dishes.
 - 9 restaurants are closed (R013, R026, R039, R052, R065, R078, R091, R104, R117). 12 open 18:00-02:00.
-- The 40 intents are 10 request templates × 4 cities. Only intent 5 has a profile budget (₹400, 10 biryanis → the ₹2,000 re-confirmation).
+- The 40 intents are 13 distinct requests: 1-6 appear once, 7-13 repeat across cities. Only intent 5 has a profile budget (₹400, 10 biryanis → the ₹2,000 re-confirmation).
 - Intent 6 asks for "Spice House 7" in Bengaluru, which doesn't exist. R007 is "Dosa Junction 7", an injected restaurant. Search needs fuzzy names
   and the agent should ask when the match is unclear.
 - "make it two" with an empty cart → ask a clarifying question.

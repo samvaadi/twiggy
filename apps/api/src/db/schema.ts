@@ -130,8 +130,11 @@ export const orderConfirmations = pgTable("order_confirmations", {
   subtotal: integer("subtotal").notNull(),
   deliveryFee: integer("delivery_fee").notNull(),
   total: integer("total").notNull(),
+  prepMinutes: integer("prep_minutes").notNull(),
   etaMinutes: integer("eta_minutes").notNull(),
   requiresHighValueAck: boolean("requires_high_value_ack").notNull(),
+  /** Set when place_order first answers "ask the user again"; an acknowledgement only counts after this. */
+  highValueChallengedAt: timestamp("high_value_challenged_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
@@ -147,6 +150,7 @@ export const orders = pgTable("orders", {
   subtotal: integer("subtotal").notNull(),
   deliveryFee: integer("delivery_fee").notNull(),
   total: integer("total").notNull(),
+  prepMinutes: integer("prep_minutes").notNull(),
   etaMinutes: integer("eta_minutes").notNull(),
   deliveryAddress: text("delivery_address").notNull(),
   placedAt: timestamp("placed_at", { withTimezone: true }).notNull().defaultNow(),
@@ -158,4 +162,4 @@ export const orderEvents = pgTable("order_events", {
   orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
   status: orderStatusEnum("status").notNull(),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("order_events_order_idx").on(t.orderId)]);
+}, (t) => [uniqueIndex("order_events_order_status_uq").on(t.orderId, t.status)]);

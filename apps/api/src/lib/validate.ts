@@ -9,3 +9,6 @@ export function parseBody<S extends z.ZodType>(schema: S, body: unknown): z.outp
   }
   return r.data;
 }
+
+/** Postgres raises an error on malformed uuids, so check before querying. */
+export const isUuid = (s: string) => /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s);

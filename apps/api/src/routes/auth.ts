@@ -9,14 +9,14 @@ import { users } from "../db/schema";
 import { AppError } from "../lib/errors";
 import { rateLimit } from "../lib/rateLimit";
 import { parseBody } from "../lib/validate";
-import { profileInputSchema } from "../services/profile";
+import { type Cities, loadCities, profileInputSchema } from "../services/profile";
 import { createUser, getProfile, publicProfile } from "../services/users";
 
-const signupSchema = z.object({
+const signupSchema = (cities: Cities) => z.object({
   email: z.email().max(200),
   password: z.string().min(8, "Password must be at least 8 characters.").max(200),
   name: z.string().trim().min(1).max(100),
-  profile: profileInputSchema,
+  profile: profileInputSchema(cities),
 });
 
 const loginSchema = z.object({ email: z.string().max(200), password: z.string().max(200) });
@@ -29,7 +29,7 @@ export function authRouter(db: DB) {
   const limiter = rateLimit({ name: "auth", windowMs: 60_000, max: 20 });
 
   r.post("/signup", limiter, async (req, res) => {
-    const body = parseBody(signupSchema, req.body);
+    const body = parseBody(signupSchema(await loadCities(db)), req.body);
     const user = await createUser(db, { email: body.email, password: body.password, name: body.name, profile: body.profile });
     const { token, expiresAt } = await issueToken(db, user.id, "session", "web");
     res.status(201).json({ token, expiresAt, user: { id: user.id, email: user.email, name: user.name }, profile: publicProfile(await getProfile(db, user.id)) });

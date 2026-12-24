@@ -3,7 +3,7 @@
  * again at preview and at place time, so no prompt (ours or injected) can
  * bypass them.
  */
-import { inferAllergensFromName, isCanonical, normalizeAllergen } from "./allergens";
+import { inferAllergensFromName, isCanonical, normalizeAllergen, normalizeAllergens } from "./allergens";
 
 export type Diet = "veg" | "jain" | "eggetarian" | "nonveg";
 export type VegType = "veg" | "egg" | "nonveg";
@@ -50,9 +50,7 @@ export function allergenConflicts(user: UserConstraints, dish: Pick<DishFacts, "
   const carried = new Set(dishAllergens(dish));
   const lowerName = dish.name.toLowerCase();
   const hits = new Set<string>();
-  for (const raw of user.allergens) {
-    const a = normalizeAllergen(raw);
-    if (!a) continue;
+  for (const a of normalizeAllergens(user.allergens)) {
     // Canonical ids match labels (+ name inference); unknown free-text terms
     // (e.g. "mushroom") are matched against the dish name as a fallback.
     if (carried.has(a)) hits.add(a);

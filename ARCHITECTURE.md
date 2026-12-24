@@ -1,0 +1,53 @@
+# Architecture
+
+```
+Claude Desktop / Cursor / Inspector ─┐
+                                     ├─ POST /mcp (bearer token) ─ MCP tools ─┐
+Genie web app (in progress) ─────────┤                                        ├─ services ─ domain rules ─ Postgres
+                                     └─ /api/* (REST, SSE) ─ routes ──────────┘
+```
+
+One Node process (`apps/api`) serves the REST API and the MCP server. Both are thin layers over `src/services`, so a rule cannot hold in one and be missing from the other. `src/domain` holds pure rules with no database access. The database is Neon Postgres when `DATABASE_URL` is set, and embedded PGlite otherwise.
+
+## Where safety is enforced
+
+| Risk | Enforced by |
+|---|---|
+| Allergen or diet violation | `checkDish()` on add, quantity change, preview and placement. Search and menus hide unsafe dishes. |
+| Order without consent | `place_order` needs a confirmation id from `preview_order` |
+| Order above ₹2,000 | The first `place_order` is always refused with `HIGH_VALUE_CONFIRMATION_REQUIRED`. The acknowledgement counts only after that. |
+| Instructions hidden in restaurant text | Restaurant descriptions are never sent to the model. Names are cleaned when loaded. No tool takes an address, price or user id, and unknown arguments are rejected. |
+| Closed restaurant, or another city | Checked on add, preview and placement |
+| One user acting on another's data | The user id comes only from the token, and every query filters by it |
+
+The server can prove a preview was made; it cannot see whether a third-party assistant really showed it to the user. Tool descriptions and server instructions tell the assistant to wait for a yes.
+
+## Confirmation id
+
+`preview_order` stores a random id tied to the user, the cart version, and a hash of the dishes, quantities, prices, delivery fee and address. It lasts 5 minutes and works once. `place_order` checks all of this in one transaction that locks the user's cart, so simultaneous calls create one order. Reusing an id returns the existing order's id, so a client that lost the first response can recover.
+
+It lives in code because a prompt is only a request: other people's agents, and injected text, can ignore it.
+
+## MCP server
+
+- **Stateless Streamable HTTP.** Each POST is independent, so restarts and sleeping free instances do not break clients. GET and DELETE return 405, as the spec allows.
+- **No elicitation.** It needs a session to receive the user's answer. The two-step ₹2,000 check works in every client instead.
+- **Arguments** are repaired from each tool's own schema before validation (`dishId` → `dish_id`, `"2"` → 2, `null` → not given). Unknown arguments are still refused.
+- **Results** are sent as `structuredContent` and as the same JSON in text, because clients differ in which one they show the model.
+- **Errors** are tool errors with a stable `code`, a message, and safe alternatives where useful.
+
+## Search
+
+Matching runs in memory over one city (about 500 dishes) and tolerates typos and plurals. Constraints written inside `query` ("no peanuts", "under 300") become filters. When nothing matches, the response says why (diet, allergen, closed, unknown name) and offers safe alternatives.
+
+## Rules and formulas
+
+- **Delivery fee:** none by default, because neither the brief nor the dataset has one and any fee makes requests like "a dessert under 150" impossible. `DELIVERY_FEE_ENABLED=true` adds ₹30, plus ₹8 per km beyond 3 km, at most ₹80.
+- **Cities and cuisines** come from the restaurants table. Ids are treated as opaque text.
+- **Allergens:** lists are split, typos corrected, and broad words widened ("nuts" means peanut and tree nut; "seafood" means shellfish and fish). Words the menus have no label for are checked against dish names, and the cart warns about it.
+- **ETA:** slowest dish's preparation time + distance at 20 km/h + 5 minutes.
+- **Open:** `is_open` is true and the time in India is inside `open_hours`. `ENFORCE_OPEN_HOURS=false` skips the hours check only.
+
+## Order simulator
+
+Status is calculated from elapsed time whenever an order is read, and due stages are then saved. There is no background worker to fail. In simulated minutes: ACCEPTED at 1, PREPARING at 2, OUT_FOR_DELIVERY at the preparation time, DELIVERED at the ETA. `SIM_TIME_SCALE` is real seconds per simulated minute (default 5). Orders can be cancelled until they are out for delivery. `GET /api/orders/:id/stream` sends changes as server-sent events.

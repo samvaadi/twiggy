@@ -6,8 +6,8 @@ import { issueToken, revokeToken } from "../auth/tokens";
 import type { DB } from "../db/client";
 import { apiTokens } from "../db/schema";
 import { AppError, notFound } from "../lib/errors";
-import { parseBody } from "../lib/validate";
-import { profileInputSchema } from "../services/profile";
+import { isUuid, parseBody } from "../lib/validate";
+import { loadCities, profileInputSchema } from "../services/profile";
 import { getProfile, publicProfile, updateProfile } from "../services/users";
 
 export function meRouter(db: DB) {
@@ -20,7 +20,7 @@ export function meRouter(db: DB) {
   });
 
   r.put("/profile", async (req, res) => {
-    const body = parseBody(profileInputSchema, req.body);
+    const body = parseBody(profileInputSchema(await loadCities(db)), req.body);
     res.json({ profile: publicProfile(await updateProfile(db, req.user!.id, body)) });
   });
 
@@ -42,7 +42,7 @@ export function meRouter(db: DB) {
   });
 
   r.delete("/tokens/:id", async (req, res) => {
-    const ok = await revokeToken(db, req.user!.id, req.params.id!);
+    const ok = isUuid(req.params.id!) && await revokeToken(db, req.user!.id, req.params.id!);
     if (!ok) throw notFound("Token");
     res.status(204).end();
   });

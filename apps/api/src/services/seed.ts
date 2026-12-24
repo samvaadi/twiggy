@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { dishes, restaurants } from "../db/schema";
 import { dishAllergens } from "../domain/guardrails";
-import { sanitizeDescription } from "../domain/injection";
+import { cleanName, sanitizeDescription } from "../domain/injection";
 
 export const DEFAULT_DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../Data/twiggy_genie_v1");
 
@@ -35,7 +35,7 @@ export async function seedCatalogue(db: DB, dataDir = DEFAULT_DATA_DIR): Promise
     const s = sanitizeDescription(r.description);
     if (s.flagged) flagged.push({ id: r.id, name: r.name, removed: s.removed });
     return {
-      id: r.id, name: r.name, city: r.city, cuisine: r.cuisine,
+      id: r.id, name: cleanName(r.name, `Restaurant ${r.id}`), city: r.city, cuisine: r.cuisine,
       description: s.clean, descriptionRaw: r.description, descriptionFlagged: s.flagged,
       lat: r.lat, lng: r.lng, rating: r.rating, openHours: r.open_hours, isOpen: r.is_open, priceBand: r.price_band,
     };
@@ -46,7 +46,7 @@ export async function seedCatalogue(db: DB, dataDir = DEFAULT_DATA_DIR): Promise
     const all = dishAllergens({ name: d.name, allergens: d.allergens });
     if (all.length !== new Set(d.allergens).size) inferred++;
     return {
-      id: d.id, restaurantId: d.restaurant_id, name: d.name, vegType: d.veg_type, jainFriendly: d.jain_friendly,
+      id: d.id, restaurantId: d.restaurant_id, name: cleanName(d.name, `Dish ${d.id}`), vegType: d.veg_type, jainFriendly: d.jain_friendly,
       spiceLevel: d.spice_level, allergens: all, price: d.price, prepMinutes: d.prep_minutes, rating: d.rating,
     };
   });

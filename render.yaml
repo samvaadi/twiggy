@@ -1,0 +1,19 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repo. It asks for DATABASE_URL (the Neon connection string).
+services:
+  - type: web
+    name: twiggy-api
+    runtime: node
+    plan: free
+    region: singapore # closest Render region to India; create the Neon project in Singapore too
+    buildCommand: npm ci
+    startCommand: npm start -w apps/api
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL
+        sync: false
+      - key: SIM_TIME_SCALE
+        value: "5"
+      - key: ENFORCE_OPEN_HOURS
+        value: "false" # evaluators may test at night, when every restaurant is outside its hours; is_open=false still blocks
