@@ -70,7 +70,8 @@ Twiggy/                      own git repo (NOT the home-folder repo at C:\Users\
 npm install
 npm run seed        # load the dataset (safe to rerun)
 npm run dev:api     # http://localhost:8080
-npm test            # 155 tests
+npm run dev:api:neon   # same, but on the live Neon database (.env.local)
+npm test            # 156 tests
 npm run typecheck
 npm run compare-models -- gemini:<model> groq:<model>   # needs evals/.env and a running API
 ```
@@ -89,8 +90,9 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - 59 passing tests. A first README with quick start and test-token instructions.
 
 ## Status: Day 2 code done (Dec 24)
-- Search, menu, cart, preview/place/cancel, lazy order simulator, REST routes with SSE, MCP server with 13 tools. 155 passing tests.
-- **Not done, needs accounts or keys:** the Neon + Render deployment, checks in Cursor and Claude Desktop, and evals on 25+ intents (first real runs: `evals/FAILURES.md`).
+- Search, menu, cart, preview/place/cancel, lazy order simulator, REST routes with SSE, MCP server with 13 tools. 156 passing tests.
+- **Deployed (Dec 24):** https://twiggy-api-i9v9.onrender.com on Render, with Neon project `autumn-field-19260093`. Live safety checks and SSE order tracking pass there.
+- **Not done:** checks in Cursor and Claude Desktop, and evals on 25+ intents (first real runs: `evals/FAILURES.md`).
 
 ## Design decisions (do not break these)
 - **Safety lives in server code.** Every cart change, preview and placement re-checks diet and allergens with `checkDish()`
@@ -128,6 +130,8 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - "make it two" with an empty cart → ask a clarifying question.
 
 ## Gotchas
+- `neon.ts` is only Neon tooling config. Neon Auth is enabled on the project but the app does not use it; we have our own auth.
+- The local network's DNS may not resolve the Neon host (ENOTFOUND). Public DNS (8.8.8.8) does; Render is not affected.
 - PGlite allows **one process at a time**. Stop the server before running the seed or SQL queries against `apps/api/.pglite`.
 - In PowerShell 5.1, `curl` is an alias for a different command; use `curl.exe` or `Invoke-WebRequest`.
 - After changing `schema.ts`, run `drizzle-kit generate` and commit the new SQL file in `apps/api/drizzle/`.

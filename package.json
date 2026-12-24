@@ -9,9 +9,14 @@
     "test": "npm test -w apps/api",
     "typecheck": "npm run typecheck -w apps/api",
     "seed": "npm run seed -w apps/api",
-    "compare-models": "tsx evals/compare-models.ts"
+    "compare-models": "tsx evals/compare-models.ts",
+    "dev:api:neon": "tsx watch --env-file=.env.local apps/api/src/server.ts"
   },
   "engines": {
     "node": ">=24"
+  },
+  "devDependencies": {
+    "@neon/config": "^1.19.0",
+    "@neon/env": "^2.1.32"
   }
 }

@@ -7,6 +7,7 @@ import { mcpRouter } from "./mcp/router";
 import { authRouter } from "./routes/auth";
 import { cartRouter, ordersRouter, restaurantsRouter } from "./routes/commerce";
 import { evalRouter } from "./routes/eval";
+import { home } from "./routes/home";
 import { meRouter } from "./routes/me";
 
 export interface AppOptions extends Partial<Omit<Ctx, "db">> {
@@ -21,6 +22,7 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   app.use(cors);
   app.use(express.json({ limit: "100kb" }));
 
+  app.get("/", home);
   app.get("/health", (_req, res) => {
     res.json({ ok: true });
   });

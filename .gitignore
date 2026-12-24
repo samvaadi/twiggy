@@ -9,3 +9,4 @@ coverage/
 .claude/settings.local.json
 .DS_Store
 evals/results/
+.neon

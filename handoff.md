@@ -10,7 +10,7 @@ Read CLAUDE.md first. Internal target: everything done by **Dec 25 end of day**;
 ---
 
 ## Day 2 (Dec 23): Commerce API + MCP server + deployment
-**Status:** 2.1–2.6 done. 2.7: `render.yaml` ready, deployment waits for accounts. 2.8: `npm run compare-models` ready, waits for keys.
+**Status:** 2.1–2.6 done. 2.7: deployed at https://twiggy-api-i9v9.onrender.com; Cursor and Claude Desktop checks remain. 2.8: `npm run compare-models` ready, waits for keys.
 Changes from this plan: no elicitation (stateless server), two-step ₹2,000 check instead; GET/DELETE `/mcp` return 405;
 `get_menu` shows other cities' menus with `can_order: false`. See ARCHITECTURE.md.
 

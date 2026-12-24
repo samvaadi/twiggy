@@ -6,6 +6,8 @@ Order food from any AI assistant over MCP. Three parts:
 - **Twiggy MCP server**: Streamable HTTP at `/mcp`, with a bearer token per user (`apps/api`)
 - **Genie web app**: streaming chat, visible tool calls and a live cart (`apps/web`, in progress)
 
+**Live server:** https://twiggy-api-i9v9.onrender.com (MCP at `/mcp`, health check at `/health`)
+
 ## Quick start
 
 ```bash
@@ -17,14 +19,20 @@ npm test
 
 With no `DATABASE_URL` set, the API uses an embedded Postgres (PGlite) stored in `apps/api/.pglite`. Set `DATABASE_URL` to use a real Postgres instance such as Neon. Migrations run at startup.
 
+### Use Neon locally
+
+Run `neon link` and `neon env pull` to write the connection string to `.env.local` (gitignored), then `npm run dev:api:neon`. This uses the live database, so prefer `npm run dev:api` for everyday work.
+
 ## Get a test token
 
 ```bash
-curl -X POST http://localhost:8080/api/eval/token \
+curl -X POST https://twiggy-api-i9v9.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # -> {"token":"twe_..."}   use it as: Authorization: Bearer twe_...
 ```
+
+For a local server, replace the address with `http://localhost:8080`.
 
 Each call creates a fresh, isolated user with that profile. `diet` is one of `veg`, `jain`, `eggetarian` or `nonveg`. Allergen names are normalised, so `peanuts`, `groundnut` and `peanut` all become `peanut`.
 
@@ -32,20 +40,20 @@ Signed-in users can also create personal MCP tokens with `POST /api/me/tokens`.
 
 ## Connect an MCP client
 
-The server is at `http://localhost:8080/mcp` (Streamable HTTP). Send the token as `Authorization: Bearer <token>`.
+The server is at `https://twiggy-api-i9v9.onrender.com/mcp` (Streamable HTTP). Send the token as `Authorization: Bearer <token>`.
 
 **MCP Inspector:** run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter the URL and add the header.
 
 **Cursor** (`mcp.json`):
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "http://localhost:8080/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-api-i9v9.onrender.com/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
 ```
 
 **Claude Desktop** (`claude_desktop_config.json`):
 
 ```json
-{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "http://localhost:8080/mcp", "--header", "Authorization:${AUTH}"], "env": { "AUTH": "Bearer <token>" } } } }
+{ "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "https://twiggy-api-i9v9.onrender.com/mcp", "--header", "Authorization:${AUTH}"], "env": { "AUTH": "Bearer <token>" } } } }
 ```
 
 | Tool | What it does |

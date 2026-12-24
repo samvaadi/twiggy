@@ -138,3 +138,20 @@ describe("seeded catalogue", () => {
     expect(d1).toMatchObject({ restaurantId: "R001", name: "Mysore Masala Dosa" });
   });
 });
+
+describe("landing page", () => {
+  it("answers a browser at / and still returns JSON 404s elsewhere", async () => {
+    const t = await makeTestApp();
+    try {
+      const page = await request(t.app).get("/");
+      expect(page.status).toBe(200);
+      expect(page.type).toBe("text/html");
+      expect(page.text).toContain("/mcp");
+      const missing = await request(t.app).get("/nope");
+      expect(missing.status).toBe(404);
+      expect(missing.body.error.code).toBe("NOT_FOUND");
+    } finally {
+      await t.close();
+    }
+  });
+});
