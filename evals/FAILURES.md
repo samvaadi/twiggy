@@ -32,6 +32,21 @@ Request #7 had passed by ordering exactly that dish, so its pass was probably lu
 
 The pass on #5 comes from fixing the test, not from a better agent.
 
-## 3. Open: dishes from several restaurants at once (#9)
+## 3. Dishes from several restaurants at once (#9)
 
 For "jain food, gluten free", the agent tried to add dishes from three restaurants. The server allows one restaurant per order and refused two of them. The agent then asked whether to clear the cart, and the scripted user ran out of answers. This request passed in the first run.
+
+**Update, 25 Dec:** Genie's own agent (`apps/web/lib/genie`) passes this request. Its instructions say one dish from one restaurant, and code forces a preview straight after a cart change. `evals/agent.ts` is the older loop and has not changed.
+
+## 4. Found while building Genie (25 Dec)
+
+These come from manual runs with `gpt-4.1-mini`, not from a scored eval.
+
+| What happened | Change |
+|---|---|
+| Genie changed the cart and asked "shall I order?" without a preview, so the user's yes could not count | Code forces `preview_order` after a cart change. A first version only required *some* tool, and the model emptied the cart instead. |
+| After an edit in the cart panel, "Review order" was answered from memory: ₹272, while the cart held ₹544. No order was possible, because there was no preview. | That button always runs `preview_order`, and every turn includes the live cart |
+| "Something nice" was acted on, and "something spicy under ₹300" got a question | The ask-or-act rule is now the last instruction. 13 of 13 first messages then behaved as intended, one attempt each. One of them needed a further wording fix. |
+| Under load, switching providers failed: Groq and Gemini rejected history written by another model | The history is adapted for each provider |
+
+Still weak: "swap the paneer for something less spicy" can return another size of the same paneer dish.

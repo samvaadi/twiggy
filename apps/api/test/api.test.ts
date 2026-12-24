@@ -11,6 +11,15 @@ const signupBody = (email: string) => ({
   profile: { diet: "veg", allergens: ["Peanuts"], city: "bangalore", budget: 400, address: "12 MG Road" },
 });
 
+describe("GET /api/cities", () => {
+  it("lists the delivery cities without a token", async () => {
+    const res = await request(ctx.app).get("/api/cities");
+    expect(res.status).toBe(200);
+    expect(res.body.cities).toHaveLength(6);
+    expect(res.body.cities).toContain("Pune");
+  });
+});
+
 describe("POST /api/eval/token", () => {
   it("creates a fresh user with the given profile and returns a usable bearer token", async () => {
     const res = await request(ctx.app).post("/api/eval/token").send({ diet: "jain", allergens: ["gluten", "tree nuts"], city: "Delhi", budget: 500 });

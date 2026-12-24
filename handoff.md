@@ -1,18 +1,33 @@
-# Handoff: remaining plan (Dec 23 → submission)
+# Handoff: remaining plan (Dec 25 → submission)
+
+**Where things stand:** Day 2 is done and live at https://twiggy-api-i9v9.onrender.com. Genie (`apps/web`) is built and works locally, but is not pushed or deployed.
+
+**Next, in order:**
+1. Push, check that Render redeploys (new `/api/cities`), and deploy Genie on Vercel: root directory `apps/web`, variables from `apps/web/.env.example`.
+2. Eval failure #9 is fixed in Genie's agent; the full run should confirm it.
+3. Build the full eval run (3.2), run all 40 intents with Genie's agent and put the results in the README. At least 25 are required.
+4. Bonus features, final docs, the Cursor and Claude Desktop checks, and the hidden-test rehearsal.
 
 Read CLAUDE.md first. Internal target: everything done by **Dec 25 end of day**; Dec 26 morning is buffer; hard deadline Dec 27 end of day.
 
-## Before Day 2 (user actions)
-- [ ] Create accounts: Neon (Postgres), Render (API + MCP), Vercel (web app).
-- [ ] Get free API keys: Gemini (aistudio.google.com) and Groq (console.groq.com). Put them in `apps/web/.env`, never in git.
-- [ ] Check that the GitHub repo is **public** and push the Day 2 work.
+## User actions
+- [x] Neon and Render accounts.
+- [x] Azure for Students, Gemini and Groq keys, in `evals/.env` (gitignored). Genie will need them in `apps/web/.env` and in Vercel's settings.
+- [x] GitHub repo is **public**, with the Day 2 work pushed.
+- [ ] Vercel account for the web app.
+- [ ] Uptime monitor calling `https://twiggy-api-i9v9.onrender.com/health` every 5 or 10 minutes, so Render's free plan doesn't sleep.
+- [ ] Render → Settings → Auto-Deploy is on. No deploy was seen in the 5 minutes after the Dec 24 push.
 
 ---
 
 ## Day 2 (Dec 23): Commerce API + MCP server + deployment
-**Status:** 2.1–2.6 done. 2.7: deployed at https://twiggy-api-i9v9.onrender.com; Cursor and Claude Desktop checks remain. 2.8: `npm run compare-models` ready, waits for keys.
+**Status:** done, except the Cursor and Claude Desktop checks in 2.7. The sections below are the original plan; where they differ from the code, the code and ARCHITECTURE.md are right.
+- **2.7:** live on Render with Neon. All 9 live safety checks pass, SSE tracking works, and MCP Inspector lists all 13 tools. A typical tool call takes about 0.4 s.
+- **2.8:** only Azure `gpt-4.1-mini` was run on the 13 distinct intents, twice: 9/13, then 12/13 after fixes, with 0 violations. Gemini and Groq are set up as fallbacks but were not compared. See `evals/FAILURES.md`.
+
 Changes from this plan: no elicitation (stateless server), two-step ₹2,000 check instead; GET/DELETE `/mcp` return 405;
-`get_menu` shows other cities' menus with `can_order: false`. See ARCHITECTURE.md.
+`get_menu` shows other cities' menus with `can_order: false`; restaurant descriptions are never returned; quantities go up to 100 (not 20);
+the simulator is in `src/domain/lifecycle.ts` and `src/services/orders.ts`; `/` serves a small landing page.
 
 ### 2.1 Catalogue service (`src/services/catalog.ts`)
 - `searchRestaurants(user, filters)`. Filters: `query` (fuzzy match on restaurant name, cuisine and dish names; trigram or token overlap),
@@ -87,7 +102,9 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
 
 ---
 
-## Day 3 (Dec 24): Genie web app + eval harness
+## Day 3: Genie web app + eval harness
+**Status:** 3.1 built, not deployed; ARCHITECTURE.md describes it. For 3.2, call `runGenie()` from `apps/web/lib/genie/agent.ts` instead of `evals/agent.ts`. 3.2 partly built: `evals/agent.ts` (tool loop, provider fallback) and `evals/compare-models.ts` (scripted user, `--resume`, `--failed`)
+run the 13 distinct intents. Extend these to all 40 instead of starting again.
 
 ### 3.1 Genie (`apps/web`, Next.js App Router, deploy on Vercel)
 - Pages: login/sign-up, profile (diet, allergens, budget, address; "Connect an MCP client" creates and shows a `twm_` token with setup snippets), chat.
@@ -113,7 +130,7 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
   or order. A clarifying question counts when the first reply is a question with no cart changes.
 - Metrics: task success %, constraint violations (target 0), average tool calls, p50/p95 latency, tokens and cost per intent.
   Output a JSON results file plus a markdown table pasted into the README.
-- **Keep a failure log** (`evals/FAILURES.md`) from the first run, with before and after, for the walkthrough question.
+- **Keep a failure log** (`evals/FAILURES.md`): started, with before and after for the first two runs. Add to it after the full run.
 
 ---
 
@@ -147,11 +164,12 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
 - Optional: a short demo video.
 
 ## Submission checklist
-- [ ] Public GitHub repo, clean history, no secrets
-- [ ] `POST /api/eval/token` live and documented
-- [ ] `/mcp` live (Streamable HTTP, bearer auth), tested in Inspector + Cursor (+ Claude Desktop through mcp-remote)
-- [ ] 8 required tools with input and output schemas, plus the extras
-- [ ] Guardrails enforced in code, with tests for allergens, diet, ₹2,000, injection, closed restaurants and confirmations
+- [x] Public GitHub repo, no secrets (scan again before each push)
+- [x] `POST /api/eval/token` live and documented
+- [x] `/mcp` live (Streamable HTTP, bearer auth), tested in Inspector
+- [ ] `/mcp` tested in Cursor (+ Claude Desktop through mcp-remote)
+- [x] 8 required tools with input and output schemas, plus the extras
+- [x] Guardrails enforced in code, with tests for allergens, diet, ₹2,000, injection, closed restaurants and confirmations
 - [ ] Genie deployed: streaming, tool trace, live cart, preview before ordering
 - [ ] Eval script: at least 25 intents, results in the README, failure log
 - [ ] README.md + ARCHITECTURE.md covering the 3 walkthrough topics
@@ -159,9 +177,10 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
 
 ## Open decisions
 - Opening hours: `render.yaml` sets `ENFORCE_OPEN_HOURS=false` so tests at night work. Set it to `true` after judging.
-- LLM quotas (checked Dec 24): Azure for Students $100 for 12 months, gpt-4.1-mini at 200 requests and 200K tokens a minute, no quota increases;
+- LLM quotas (checked Dec 24): Azure for Students $100 for 12 months; our gpt-4.1-mini deployment allows 100 requests and 100K tokens a minute, no quota increases;
   when the credit ends the subscription is disabled, so keep a fallback. Groq free about 100 requests and 200K tokens a day per model; OpenRouter 50 free requests a day; Mistral has no free API;
   Cerebras is a $5, 30-day trial. One pass of the 13 distinct intents needs about 70 requests and 220K tokens.
-- Default LLM: decided after the Day 2 evening comparison. Free tiers allow roughly 100–500 requests a day, and a full eval run needs about 300–400,
-  so final runs may need a small paid budget.
-- Simulator speed for the deployed demo (`SIM_TIME_SCALE`).
+- Simulator speed for the deployed demo: `SIM_TIME_SCALE=5` now, so a 25-minute order takes about 2 minutes. Change it if that is too slow for the demo.
+
+## Decided
+- Default LLM: Azure `gpt-4.1-mini`, then Gemini Flash-Lite, then Groq. A full 40-intent run should cost about $0.25 of Azure credit (estimate).

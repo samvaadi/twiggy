@@ -9,6 +9,7 @@ import { cartRouter, ordersRouter, restaurantsRouter } from "./routes/commerce";
 import { evalRouter } from "./routes/eval";
 import { home } from "./routes/home";
 import { meRouter } from "./routes/me";
+import { loadCities } from "./services/profile";
 
 export interface AppOptions extends Partial<Omit<Ctx, "db">> {
   evalTokenEnabled?: boolean;
@@ -25,6 +26,10 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   app.get("/", home);
   app.get("/health", (_req, res) => {
     res.json({ ok: true });
+  });
+  // Public: the sign-up form needs the list before there is an account.
+  app.get("/api/cities", async (_req, res) => {
+    res.json({ cities: [...(await loadCities(db)).keys()] });
   });
   app.use("/api/auth", authRouter(db));
   app.use("/api/me", meRouter(db));

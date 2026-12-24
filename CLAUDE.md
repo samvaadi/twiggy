@@ -56,13 +56,19 @@ Twiggy/                      own git repo (NOT the home-folder repo at C:\Users\
 │  ├─ src/domain/            pure rules with no database access: guardrails, allergens, injection, geo (ETA), hours, pricing, lifecycle, search
 │  ├─ src/auth/              password (scrypt), tokens (hashed opaque bearer tokens), middleware (requireAuth)
 │  ├─ src/services/          profile (zod input + normalisation), users, seed, catalog, cart, orders
-│  ├─ src/routes/            auth, me (profile + MCP tokens), eval (/api/eval/token), commerce (restaurants, cart, orders, SSE)
+│  ├─ src/routes/            home (landing page), auth, me (profile + MCP tokens), eval (/api/eval/token), commerce (restaurants, cart, orders, SSE)
 │  ├─ src/app.ts / server.ts createApp(db) builds the Express app; server.ts seeds an empty database and starts listening
 │  ├─ drizzle/               generated SQL migrations (run `npm run db:generate -w apps/api` after schema changes)
 │  └─ test/                  vitest + supertest, in-memory PGlite
-├─ evals/                    agent.ts (tool-calling loop), compare-models.ts
+├─ evals/                    agent.ts (tool-calling loop, provider fallback), compare-models.ts, FAILURES.md; results/ is gitignored
+├─ neon.ts                   Neon tooling config only
 ├─ render.yaml               Render blueprint
-└─ apps/web/                 (Day 3) Next.js Genie app
+└─ apps/web/                 Genie, Next.js 16 (App Router), deploys to Vercel with root directory apps/web
+   ├─ lib/genie/             the agent, no Next.js imports so evals can use it: agent.ts (runGenie), policy.ts (yes detection, place_order gate), prompt.ts, providers.ts (LLM fallback), results.ts
+   ├─ lib/session.ts         httpOnly cookie that holds the API token
+   ├─ app/api/               chat (streaming agent), twiggy/[...path] (proxy to the API, SSE included), auth/[action] (login, signup, guest, logout)
+   ├─ components/            Home, Chat, Message, ToolStep, PreviewCard, OrderCard, CartPanel, ProfilePage, AuthForm
+   └─ test/                  policy tests, and the agent against the real API with a scripted LLM
 ```
 
 ## Commands
@@ -71,14 +77,15 @@ npm install
 npm run seed        # load the dataset (safe to rerun)
 npm run dev:api     # http://localhost:8080
 npm run dev:api:neon   # same, but on the live Neon database (.env.local)
-npm test            # 156 tests
+npm run dev:web     # http://localhost:3000, needs apps/web/.env
+npm test            # 157 API tests + 68 web tests
 npm run typecheck
 npm run compare-models -- gemini:<model> groq:<model>   # needs evals/.env and a running API
 ```
 
 ## Stack
 Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatically), zod 4, Drizzle ORM 0.45, PGlite (local) or Neon Postgres (deployed),
-@modelcontextprotocol/sdk 1.32, vitest 5 + supertest. Genie (Day 3): Next.js + Vercel AI SDK + `@ai-sdk/mcp`.
+@modelcontextprotocol/sdk 1.32, vitest 5 + supertest. Genie: Next.js 16, React 19, AI SDK 7 (`ai`, `@ai-sdk/react`, `@ai-sdk/mcp`, `@ai-sdk/openai-compatible`), plain CSS. Docs for the installed versions are in `node_modules/ai/docs` and `node_modules/next/dist/docs`.
 
 ## Status: Day 1 done (Dec 22)
 - Schema for users, profiles, tokens, catalogue, carts, confirmations, orders and order history.
@@ -89,10 +96,17 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - Auth: sign-up, login and logout, personal MCP tokens (`twm_`), and `POST /api/eval/token` (`twe_`).
 - 59 passing tests. A first README with quick start and test-token instructions.
 
-## Status: Day 2 code done (Dec 24)
+## Status: Day 2 done (Dec 24)
 - Search, menu, cart, preview/place/cancel, lazy order simulator, REST routes with SSE, MCP server with 13 tools. 156 passing tests.
 - **Deployed (Dec 24):** https://twiggy-api-i9v9.onrender.com on Render, with Neon project `autumn-field-19260093`. Live safety checks and SSE order tracking pass there.
-- **Not done:** checks in Cursor and Claude Desktop, and evals on 25+ intents (first real runs: `evals/FAILURES.md`).
+- **Evals so far:** Azure `gpt-4.1-mini` on the 13 distinct intents: 12/13, 0 violations. #9 ("jain food, gluten free") is open. Details: `evals/FAILURES.md`.
+- **LLM order:** Azure `gpt-4.1-mini`, then Gemini Flash-Lite, then Groq. The API and MCP server never call an LLM.
+
+## Status: Day 3, Genie built (Dec 25), not deployed
+- Genie works locally: sign-up, login, guest, profile, MCP tokens, streaming chat with tool trace, live cart, preview and ₹2,000 cards, SSE order tracking. Checked in Chrome and with the real LLM.
+- New public API route `GET /api/cities` (sign-up form). Render needs a redeploy to have it; until then the form shows a text field.
+- **Next:** push, deploy on Vercel, then the eval run on all 40 intents with `runGenie()` and results in the README.
+- **Also open:** bonus features, the walkthrough answers in ARCHITECTURE.md, and checks in Cursor and Claude Desktop.
 
 ## Design decisions (do not break these)
 - **Safety lives in server code.** Every cart change, preview and placement re-checks diet and allergens with `checkDish()`
@@ -118,6 +132,7 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - **Tool results** go out as `structuredContent` and identical JSON text. Errors have no `structuredContent` (SDK clients would reject it).
 - **No real ids in tool descriptions:** models copy examples (see `evals/FAILURES.md`).
 - **Inputs are repaired, then strict** (`src/mcp/args.ts`): unknown arguments are errors, never ignored.
+- **In Genie, code decides consent** (`policy.ts`): `place_order` exists only after a preview in the last reply plus a clear yes; id and `high_value_ack` never come from the model; a cart change forces `preview_order`.
 - **Inside `db.transaction`, use only `tx`.** Using `ctx.db` there hangs PGlite.
 - **`get_menu` works for any city** but reports `can_order: false`; `add_to_cart` refuses with `OUT_OF_CITY`.
 
@@ -130,6 +145,10 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - "make it two" with an empty cart → ask a clarifying question.
 
 ## Gotchas
+- After a push, check that the change is live on Render: no deploy was seen in the 5 minutes after the Dec 24 push. The free plan also sleeps after 15 minutes without traffic.
+- Port 8080 is sometimes taken by a local Apache server. Start the API with another `PORT` and set `API_URL` in `apps/web/.env` to match.
+- Azure allows 100K tokens a minute and one Genie turn uses 4K to 15K, so run evals with at most 2 in parallel.
+- Real LLM keys go in `evals/.env`, never in `evals/.env.example`, which is committed.
 - `neon.ts` is only Neon tooling config. Neon Auth is enabled on the project but the app does not use it; we have our own auth.
 - The local network's DNS may not resolve the Neon host (ENOTFOUND). Public DNS (8.8.8.8) does; Render is not affected.
 - PGlite allows **one process at a time**. Stop the server before running the seed or SQL queries against `apps/api/.pglite`.
@@ -138,4 +157,4 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - Install packages from the repo root with `-w apps/api`. Running `npm i` inside a workspace creates a separate lock file.
 - Never put secrets in git. `.env` is gitignored, and `.env.example` documents the variables.
 
-See `handoff.md` for the plan from Day 2 onward.
+See `handoff.md` for the remaining plan and the submission checklist.

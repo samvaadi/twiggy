@@ -3,7 +3,7 @@
 ```
 Claude Desktop / Cursor / Inspector ─┐
                                      ├─ POST /mcp (bearer token) ─ MCP tools ─┐
-Genie web app (in progress) ─────────┤                                        ├─ services ─ domain rules ─ Postgres
+Genie web app (apps/web) ────────────┤                                        ├─ services ─ domain rules ─ Postgres
                                      └─ /api/* (REST, SSE) ─ routes ──────────┘
 ```
 
@@ -27,6 +27,25 @@ The server can prove a preview was made; it cannot see whether a third-party ass
 `preview_order` stores a random id tied to the user, the cart version, and a hash of the dishes, quantities, prices, delivery fee and address. It lasts 5 minutes and works once. `place_order` checks all of this in one transaction that locks the user's cart, so simultaneous calls create one order. Reusing an id returns the existing order's id, so a client that lost the first response can recover.
 
 It lives in code because a prompt is only a request: other people's agents, and injected text, can ignore it.
+
+## Genie web app
+
+`apps/web` is a Next.js app. The browser talks only to its routes: `/api/chat` runs the agent, `/api/twiggy/*` forwards cart, order and profile calls (including the tracking stream), and `/api/auth/*` logs in. The API token stays in an httpOnly cookie that page scripts cannot read.
+
+The agent (`apps/web/lib/genie`) connects to `/mcp` with the user's token, like any other client. It does not depend on Next.js, so the evals can run the same code.
+
+**The model does not decide whether the user agreed.** `readTurn()` in `policy.ts` does:
+
+- `place_order` is offered to the model only when the last reply contained a preview and the new message is a clear yes. "Yes but make it two" is not one.
+- The confirmation id comes from that preview, not from the model. `high_value_ack` is set only when the server has asked for the second yes and the user has given it.
+- After a clear yes, `place_order` is the forced first step and can run once per turn.
+- After any cart change the next step is forced to be `preview_order`, so "shall I order?" always has a preview behind it.
+
+**Ask or act.** Genie acts when the request gives any hint (dish, cuisine, taste, meal, diet or price), because the profile answers the rest and the user can still say no to the preview. It asks one question when there is no hint, when "make it two" meets an empty cart, or when a dish or restaurant is unknown or refused. The model makes this choice from the instructions. Code detects that Genie's last message was already a question and tells it to act.
+
+**Live state.** Each turn starts with the current profile and cart, because the user can also edit the cart in the side panel.
+
+**LLM fallback.** When a call cannot start, the next provider in `LLM_CHAIN` gets it, and the failed one is tried last for a minute. The history is adapted for each provider: Groq rejects reasoning text, and Gemini needs a signature on tool calls made by other models.
 
 ## MCP server
 
