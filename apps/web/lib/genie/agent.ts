@@ -117,6 +117,7 @@ export async function runGenie({ messages, token, apiUrl, model, abortSignal }: 
       messages: await convertToModelMessages(compact(messages), { tools, ignoreIncompleteToolCalls: true }),
       temperature: 0,
       maxRetries: 1,
+      timeout: { chunkMs: 20_000 }, // a reply that stalls halfway ends with an error instead of hanging
       stopWhen: isStepCount(MAX_STEPS),
       prepareStep: ({ stepNumber, steps }) => {
         // After a clear yes the first step is place_order, once.

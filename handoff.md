@@ -1,12 +1,11 @@
 # Handoff: remaining plan (Dec 25 → submission)
 
-**Where things stand:** Day 2 is done and live at https://twiggy-api-i9v9.onrender.com. Genie (`apps/web`) is built and works locally, but is not pushed or deployed.
+**Where things stand:** Day 2 is done and live at https://twiggy-api-i9v9.onrender.com. Genie (`apps/web`) is live at https://web-sand-two-31xgnrix73.vercel.app.
 
 **Next, in order:**
-1. Push, check that Render redeploys (new `/api/cities`), and deploy Genie on Vercel: root directory `apps/web`, variables from `apps/web/.env.example`.
-2. Eval failure #9 is fixed in Genie's agent; the full run should confirm it.
-3. Build the full eval run (3.2), run all 40 intents with Genie's agent and put the results in the README. At least 25 are required.
-4. Bonus features, final docs, the Cursor and Claude Desktop checks, and the hidden-test rehearsal.
+1. Done: Genie is live, and the 40-intent eval (39/40, 0 violations) is in the README.
+2. Optional: fix #34, Genie offered something no search had returned.
+3. Bonus features, final docs, the Cursor and Claude Desktop checks, and the hidden-test rehearsal.
 
 Read CLAUDE.md first. Internal target: everything done by **Dec 25 end of day**; Dec 26 morning is buffer; hard deadline Dec 27 end of day.
 
@@ -14,7 +13,7 @@ Read CLAUDE.md first. Internal target: everything done by **Dec 25 end of day**;
 - [x] Neon and Render accounts.
 - [x] Azure for Students, Gemini and Groq keys, in `evals/.env` (gitignored). Genie will need them in `apps/web/.env` and in Vercel's settings.
 - [x] GitHub repo is **public**, with the Day 2 work pushed.
-- [ ] Vercel account for the web app.
+- [x] Vercel account for the web app.
 - [ ] Uptime monitor calling `https://twiggy-api-i9v9.onrender.com/health` every 5 or 10 minutes, so Render's free plan doesn't sleep.
 - [ ] Render → Settings → Auto-Deploy is on. No deploy was seen in the 5 minutes after the Dec 24 push.
 
@@ -170,8 +169,8 @@ run the 13 distinct intents. Extend these to all 40 instead of starting again.
 - [ ] `/mcp` tested in Cursor (+ Claude Desktop through mcp-remote)
 - [x] 8 required tools with input and output schemas, plus the extras
 - [x] Guardrails enforced in code, with tests for allergens, diet, ₹2,000, injection, closed restaurants and confirmations
-- [ ] Genie deployed: streaming, tool trace, live cart, preview before ordering
-- [ ] Eval script: at least 25 intents, results in the README, failure log
+- [x] Genie deployed: streaming, tool trace, live cart, preview before ordering
+- [x] Eval script: at least 25 intents, results in the README, failure log
 - [ ] README.md + ARCHITECTURE.md covering the 3 walkthrough topics
 - [ ] At least one bonus feature working live
 

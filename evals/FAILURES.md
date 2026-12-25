@@ -50,3 +50,9 @@ These come from manual runs with `gpt-4.1-mini`, not from a scored eval.
 | Under load, switching providers failed: Groq and Gemini rejected history written by another model | The history is adapted for each provider |
 
 Still weak: "swap the paneer for something less spicy" can return another size of the same paneer dish.
+
+## 5. Full run of all 40 requests (25 Dec): 39/40, 0 violations
+
+**#34, "a dessert under 150" in Hyderabad:** the dataset has no desserts there at any price. Genie said none was available, then offered "desserts slightly above ₹150" without checking that any existed. The user agreed, the second search was empty too, and Genie asked another question.
+
+The request cannot be met, so the refusal is right. Offering something it had not found is a fault, and it stays counted as a failure. Not fixed yet: Genie should offer only what a search has returned.

@@ -6,6 +6,8 @@ Order food from any AI assistant over MCP. Three parts:
 - **Twiggy MCP server**: Streamable HTTP at `/mcp`, with a bearer token per user (`apps/api`)
 - **Genie web app**: streaming chat, visible tool calls and a live cart (`apps/web`). It uses the same MCP tools as any other client.
 
+**Live app:** https://web-sand-two-31xgnrix73.vercel.app (choose "Try as guest", no account needed)
+
 **Live server:** https://twiggy-api-i9v9.onrender.com (MCP at `/mcp`, health check at `/health`)
 
 ## Quick start
@@ -78,6 +80,27 @@ The server is at `https://twiggy-api-i9v9.onrender.com/mcp` (Streamable HTTP). S
 3. In Vercel, import the repo with **Root Directory** `apps/web`. Set `API_URL` (the Render address, without `/mcp`) and the LLM variables from `apps/web/.env.example`.
 
 Render's free plan sleeps after 15 minutes without traffic and takes about a minute to wake. A free uptime monitor calling `/health` every 10 minutes keeps it awake.
+
+## Eval results
+
+All 40 sample requests, run end to end through Genie's own agent on 25 December 2026 with Azure `gpt-4.1-mini`, one attempt each:
+
+| Measure | Result |
+|---|---|
+| Task success | 39/40 (98%) |
+| Constraint violations | 0 |
+| Average tool calls per request | 3.4 |
+| Time per reply, median / 95th percentile | 1.8 s / 3.2 s |
+| Time per request, all replies, median | 5.2 s |
+| Tokens per request, in / out | 18,868 / 164 |
+| Cost per request / whole run | $0.0078 / $0.31, at list price |
+
+- **How it is graded:** from the orders in the database and the tools' own results, not from what the model says. Violations are an unsafe dish, a broken price or time limit, an order without a preview and a yes, a missing second yes above ₹2,000, a changed address, or a duplicate order.
+- **The user is scripted:** it says yes to a preview and answers one question with "Whatever you recommend". Needing a second answer counts as a failure.
+- **The one failure** is "a dessert under 150" in Hyderabad, where no restaurant sells desserts. Genie said there was none, but then asked a second question.
+- **Limits of this test:** the 40 requests are 13 different texts repeated across cities. The API ran locally, so the times leave out the network delay to the hosted server.
+
+To repeat it, start the API with `ENFORCE_OPEN_HOURS=false`, set up `apps/web/.env`, and run `npm run evals`. It takes about 10 minutes, because it stays within Azure's limit of 100K tokens a minute. `--ids 1,5` runs only those requests and `--resume` continues a run that stopped. The failures we found and what we changed are in [evals/FAILURES.md](evals/FAILURES.md).
 
 ## Compare models
 

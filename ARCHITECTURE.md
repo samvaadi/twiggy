@@ -45,7 +45,9 @@ The agent (`apps/web/lib/genie`) connects to `/mcp` with the user's token, like 
 
 **Live state.** Each turn starts with the current profile and cart, because the user can also edit the cart in the side panel.
 
-**LLM fallback.** When a call cannot start, the next provider in `LLM_CHAIN` gets it, and the failed one is tried last for a minute. The history is adapted for each provider: Groq rejects reasoning text, and Gemini needs a signature on tool calls made by other models.
+**LLM fallback.** When a provider fails or gives no output within 10 seconds, the next one in `LLM_CHAIN` gets the call, and the failed one is tried last for a minute. The history is adapted for each provider: Groq rejects reasoning text, and Gemini needs a signature on tool calls made by other models.
+
+**Chat limits.** Each reply costs LLM credit, so `/api/chat` first calls `POST /api/me/chat-turn`: 15 a minute and 200 a day per user, and 2,000 a day overall, because anyone can create guests. The counts are in the API's memory, since the web app runs as several instances, and they reset when the API restarts. MCP clients are not affected.
 
 ## MCP server
 

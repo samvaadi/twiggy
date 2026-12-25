@@ -32,6 +32,13 @@ export async function POST(req: Request) {
   if (last?.role !== "user" || !text.trim()) return errorJson("NO_MESSAGE", "Write a message first.", 400);
   if (text.length > MAX_TEXT) return errorJson("TOO_LARGE", `Keep a message under ${MAX_TEXT} characters.`, 413);
 
+  // Only a clear refusal stops the chat. If the API is down, the agent reports that itself.
+  const limit = await fetch(new URL("/api/me/chat-turn", apiUrl()), { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+  if (limit?.status === 429) {
+    const refused = await limit.json().catch(() => null) as { error?: { message?: string } } | null;
+    return errorJson("RATE_LIMITED", refused?.error?.message ?? "Too many messages. Wait a minute and try again.", 429);
+  }
+
   try {
     const started = Date.now();
     const result = await runGenie({ messages, token, apiUrl: apiUrl(), model: model ??= modelFromEnv(process.env), abortSignal: req.signal });

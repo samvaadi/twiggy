@@ -7,8 +7,8 @@ type Env = Record<string, string | undefined>;
 
 export const DEFAULT_CHAIN = "azure:gpt-4.1-mini,gemini:gemini-flash-lite-latest,groq:openai/gpt-oss-120b";
 
-/** How long one provider may take to start answering before the next one is tried. */
-const START_TIMEOUT_MS = 25_000;
+/** How long one provider may take to produce its first output before the next one is tried. */
+const START_TIMEOUT_MS = 10_000;
 /** A provider that just failed is tried last for this long, so users do not wait for it on every step. */
 const COOLDOWN_MS = 60_000;
 
@@ -49,7 +49,40 @@ function adapt(params: Params, provider: string): Params {
   };
 }
 
-/** One model that switches to the next when a call cannot start: quota used up, key refused, or provider down. */
+type StreamResult = Awaited<ReturnType<Model["doStream"]>>;
+
+/** Waits for the first real output, so a provider that connects and then stalls or fails can still be replaced. */
+async function started(result: StreamResult, signal: AbortSignal): Promise<StreamResult> {
+  const reader = result.stream.getReader();
+  const waiting: Array<StreamResult["stream"] extends ReadableStream<infer P> ? P : never> = [];
+  const aborted = new Promise<never>((_, reject) => { signal.addEventListener("abort", () => reject(signal.reason), { once: true }); });
+  try {
+    for (;;) {
+      const { done, value } = await Promise.race([reader.read(), aborted]);
+      if (done) break;
+      if (value.type === "error") throw value.error;
+      waiting.push(value);
+      if (value.type !== "stream-start" && value.type !== "response-metadata") break;
+    }
+  } catch (e) {
+    reader.cancel().catch(() => {});
+    throw e;
+  }
+  return {
+    ...result,
+    stream: new ReadableStream({
+      async pull(controller) {
+        const next = waiting.shift();
+        if (next) return controller.enqueue(next);
+        const { done, value } = await reader.read();
+        if (done) controller.close(); else controller.enqueue(value);
+      },
+      cancel: (reason) => reader.cancel(reason),
+    }),
+  };
+}
+
+/** One model that switches to the next when a call does not start: quota used up, key refused, provider down or stalled. */
 export function withFallback(models: Model[]): Model {
   const [first] = models;
   if (!first) throw new Error("No LLM is configured. Set the key of at least one provider in LLM_CHAIN.");
@@ -82,7 +115,7 @@ export function withFallback(models: Model[]): Model {
     model: first,
     middleware: {
       specificationVersion: "v4",
-      wrapStream: ({ params }) => attempt(params.abortSignal, (m, abortSignal) => m.doStream({ ...adapt(params, m.provider), abortSignal })),
+      wrapStream: ({ params }) => attempt(params.abortSignal, async (m, abortSignal) => started(await m.doStream({ ...adapt(params, m.provider), abortSignal }), abortSignal)),
       wrapGenerate: ({ params }) => attempt(params.abortSignal, (m, abortSignal) => m.doGenerate({ ...adapt(params, m.provider), abortSignal })),
     },
   });

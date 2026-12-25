@@ -78,8 +78,9 @@ npm run seed        # load the dataset (safe to rerun)
 npm run dev:api     # http://localhost:8080
 npm run dev:api:neon   # same, but on the live Neon database (.env.local)
 npm run dev:web     # http://localhost:3000, needs apps/web/.env
-npm test            # 157 API tests + 68 web tests
+npm test            # 158 API tests + 69 web tests
 npm run typecheck
+npm run evals       # all 40 intents, about 10 minutes; --ids 1,5 or --resume
 npm run compare-models -- gemini:<model> groq:<model>   # needs evals/.env and a running API
 ```
 
@@ -102,10 +103,11 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - **Evals so far:** Azure `gpt-4.1-mini` on the 13 distinct intents: 12/13, 0 violations. #9 ("jain food, gluten free") is open. Details: `evals/FAILURES.md`.
 - **LLM order:** Azure `gpt-4.1-mini`, then Gemini Flash-Lite, then Groq. The API and MCP server never call an LLM.
 
-## Status: Day 3, Genie built (Dec 25), not deployed
+## Status: Day 3, Genie live (Dec 25) at https://web-sand-two-31xgnrix73.vercel.app
 - Genie works locally: sign-up, login, guest, profile, MCP tokens, streaming chat with tool trace, live cart, preview and ₹2,000 cards, SSE order tracking. Checked in Chrome and with the real LLM.
-- New public API route `GET /api/cities` (sign-up form). Render needs a redeploy to have it; until then the form shows a text field.
-- **Next:** push, deploy on Vercel, then the eval run on all 40 intents with `runGenie()` and results in the README.
+- Vercel installs only the web workspace, so `apps/web/tsconfig.json` leaves out `test/`; `tsconfig.test.json` checks everything.
+- Chat limits: `POST /api/me/chat-turn` (15 a minute, 200 a day per user, 2,000 a day overall).
+- Evals: `npm run evals` (`evals/run.ts`) runs all 40 intents through `runGenie()`. Result: 39/40, 0 violations. #34 fails because Hyderabad has no desserts in the dataset.
 - **Also open:** bonus features, the walkthrough answers in ARCHITECTURE.md, and checks in Cursor and Claude Desktop.
 
 ## Design decisions (do not break these)

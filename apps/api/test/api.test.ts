@@ -164,3 +164,17 @@ describe("landing page", () => {
     }
   });
 });
+
+describe("POST /api/me/chat-turn", () => {
+  it("allows 15 chat turns a minute per user, without affecting others", async () => {
+    const newToken = async () => (await request(ctx.app).post("/api/eval/token").send({ diet: "veg", allergens: [], city: "Pune" })).body.token as string;
+    const turn = (token: string) => request(ctx.app).post("/api/me/chat-turn").set("Authorization", `Bearer ${token}`);
+    const [a, b] = [await newToken(), await newToken()];
+    for (let i = 0; i < 15; i++) expect((await turn(a)).status).toBe(204);
+    const refused = await turn(a);
+    expect(refused.status).toBe(429);
+    expect(refused.body.error.code).toBe("RATE_LIMITED");
+    expect((await turn(b)).status).toBe(204);
+    expect((await turn("bad")).status).toBe(401);
+  });
+});

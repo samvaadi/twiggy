@@ -160,6 +160,17 @@ describe("LLM fallback", () => {
     expect(first.doStreamCalls).toHaveLength(1);
   });
 
+  it("switches when a provider connects but then stalls or fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const token = await newUser();
+    const failing = new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks: [{ type: "stream-start", warnings: [] }, { type: "error", error: new Error("overloaded") }] }) }) });
+    expect(messageText(await reply([said("hi")], token, withFallback([failing, scripted("Hello.")])))).toBe("Hello.");
+    const stalled = new MockLanguageModelV4({ doStream: async () => ({ stream: new ReadableStream({ start: (c) => { c.enqueue({ type: "stream-start", warnings: [] }); } }) }) });
+    const before = Date.now();
+    expect(messageText(await reply([said("hi")], token, withFallback([stalled, scripted("Hello.")])))).toBe("Hello.");
+    expect(Date.now() - before).toBeLessThan(13_000);
+  });
+
   it("rewrites another provider's steps into what the next one accepts", async () => {
     const prompt = [{ role: "assistant" as const, content: [{ type: "reasoning" as const, text: "hmm" }, { type: "tool-call" as const, toolCallId: "1", toolName: "view_cart", input: {} }] }];
     const sentTo = async (provider: string) => {
