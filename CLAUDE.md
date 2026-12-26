@@ -109,9 +109,9 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - Vercel installs only the web workspace, so `apps/web/tsconfig.json` leaves out `test/`; `tsconfig.test.json` checks everything.
 - **LLM fallback:** if a provider sends nothing for 10 s or fails, `providers.ts` switches to the next one and skips the failed one for 60 s.
 - **Chat limits:** `POST /api/me/chat-turn` (15 a minute, 200 a day per user, 2,000 a day overall). Counts are in memory and reset on a restart. If the check itself fails, Genie still replies.
-- **Deployed:** commit `9c425ca` is live on Render and Vercel. The user has set up an Azure budget alert; it only sends emails and does not stop spending.
+- **Deployed:** Vercel runs `602f2d9` (Dec 26), checked on the live site. The API code has not changed since `9c425ca`. The user has set up an Azure budget alert; it only sends emails and does not stop spending.
 - **Bonus features (Dec 26):** Hinglish and Hindi, voice, time-of-day suggestions. Group order and "your usual" were left out for now.
-- **Open:** the hidden-test rehearsal, the walkthrough section in ARCHITECTURE.md, and an order through Cursor or Claude Desktop. The list is in `handoff.md`.
+- **Open:** voice with a real microphone, and an order through Cursor or Claude Desktop. The list is in `handoff.md`.
 
 ## Tests done and results
 | Check | Where | Result |
@@ -119,7 +119,11 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 | `npm test`, typecheck, `next build` | local, Dec 26 | 158 API + 166 web tests pass |
 | Full eval, 40 intents, `gpt-4.1-mini` | local API, Dec 25 | 39/40, 0 violations, 3.4 tool calls on average, replies 1.9 s median and 3.0 s p95, $0.0082 per intent, $0.33 in total. This run includes the bonus features. Only #34 fails: the dataset has no desserts in Hyderabad |
 | Ask or act on the first message, 13 distinct intents | local, real LLM | 13/13 after prompt fixes, one attempt each |
-| Voice, with a scripted recogniser | local, Chrome, Dec 26 | speaking, drafts, errors, Hindi yes and reading aloud pass. Not tried with a real microphone |
+| Hidden-test rehearsal: 7 allergens, diets, budget and ₹2,000, confirmation ids, closed and far restaurants, all 8 injected restaurants | live `/mcp`, Dec 26 | all refused as expected, no unwanted order |
+| Hinglish request, Hindi yes, "what should I eat now" | live site in Chrome, Dec 26 | pass |
+| Email sign-up, login, MCP token created, used and revoked | live site, Dec 26 | pass; one connection reset on the first try, fine on the second |
+| Fresh clone: install, seed, tests, typecheck | local, Dec 26 | pass |
+| Voice, with a scripted recogniser | local and live, Chrome, Dec 26 | speaking, drafts, errors, Hindi yes and reading aloud pass. Not tried with a real microphone |
 | Safety checks and SSE order tracking | live API, Dec 24 | all 9 pass; MCP Inspector lists the 13 tools |
 | Guest order from search to tracking | live site in Chrome, Dec 25 | pass; the cookie is httpOnly, secure and SameSite=Lax |
 | ₹2,280 order | live site, Dec 25 | no order before the second yes; cancelling works |
@@ -127,7 +131,7 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 | "something spicy under 300" after the deploy | live site, Dec 25 | search, add, preview, then asked before ordering, in 5.5 s |
 | Web-only install and build from a clean clone | local, Dec 25 | pass (this is what Vercel does) |
 
-**Not tested yet:** Hinglish on the live site (works locally with the real LLM), email sign-up and MCP token creation on the live site, the two daily chat limits live, a full order through Cursor or Claude Desktop.
+**Not tested yet:** voice with a real microphone, the two daily chat limits live, a full order through Cursor or Claude Desktop, "your usual" with a user who has past orders.
 
 **Useful to repeat:**
 - After changing `prompt.ts` or `policy.ts`: `npm test`, then `npm run evals -- --ids 1,5,6,9,34`, then the full eval if those look right.

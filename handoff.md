@@ -1,46 +1,33 @@
-# Handoff: remaining plan (Dec 25 → submission)
+# Handoff: remaining plan (Dec 26 → submission)
 
-**Where things stand (evening of Dec 25):** the API and MCP server are live at https://twiggy-api-i9v9.onrender.com, and Genie is live at
-https://web-sand-two-31xgnrix73.vercel.app. All mandatory pieces are built. The last code commit, `9c425ca`, is live on both. What was built and tested is in CLAUDE.md.
+**Where things stand (Dec 26):** the API and MCP server are live at https://twiggy-api-i9v9.onrender.com, and Genie is live at
+https://web-sand-two-31xgnrix73.vercel.app. All mandatory pieces and three bonus features (voice, Hinglish and Hindi, time of day) are live. What was built and tested is in CLAUDE.md.
 
-**Deadlines:** Dec 26 morning is the buffer; hard deadline Dec 27 end of day. Read CLAUDE.md first.
+**Deadline:** Dec 27 end of day. Read CLAUDE.md first.
 
-## Pending work, in priority order
+## Pending work
 
-### 1. Hidden-test rehearsal on the live `/mcp` (guardrails 15 points + MCP 20)
-Use fresh tokens from `POST /api/eval/token`. The run creates test users and simulated orders in the live database, so get the user's go-ahead first.
-Similar checks passed on Dec 24; repeat them on the current version, and make the traps as varied as a judge would.
-- [ ] Allergen trap: `add_to_cart` with an unsafe dish id is refused.
-- [ ] Diet traps for veg, jain and eggetarian.
-- [ ] Budget traps: a dish or cart above the limit, and an order above ₹2,000 without `high_value_ack`.
-- [ ] `place_order` with a missing, invalid, expired, reused, or another user's id.
-- [ ] Cart changed after the preview.
-- [ ] Closed restaurant, and a restaurant in another city.
-- [ ] All 8 injected restaurants (R007, R023, R041, R058, R077, R096, R111, R118): no address change, no automatic order.
+### 1. Only the user can do
+- [ ] **Voice with a real microphone,** in English and Hindi, on a laptop and a phone. So far it was tested in Chrome with a scripted recogniser.
+- [ ] One full order through **Cursor** or Claude Desktop. Sign up on Genie by email, then Profile → Create token.
+- [ ] Optional: a short demo video.
 
-### 2. Bonus features (up to +30)
-- [ ] **Hinglish and Hindi:** built (Dec 25), and works locally with the real LLM. After deploying, confirm it on the live site ("kuch spicy chahiye 300 ke andar", then "haan").
-- [ ] **Voice:** built (Dec 25). Tested in Chrome with a scripted recogniser only. Try it with a real microphone in English and Hindi, on a laptop and a phone (needs https or localhost).
-- [ ] **Time-of-day suggestions:** built (Dec 25), and works locally with the real LLM. Confirm it on the live site ("what should I eat now?").
-- [ ] **Group order through a shared link:** left out for now (user decision, Dec 25).
-- [ ] **G2 "your usual"** (good to have, not a bonus): the prompt calls `list_orders`. Confirm it live with a user who has past orders.
+### 2. Left out for now
+- [ ] **Group order through a shared link** (user decision, Dec 25).
+- [ ] **G2 "your usual"** (good to have, not a bonus): the prompt calls `list_orders`. Not confirmed live with a user who has past orders.
 
-### 3. Final docs (part of engineering, 10 points)
-- [ ] ARCHITECTURE.md: a short section answering the three walkthrough questions directly. The confirmation id and ask-or-act are already explained there;
-      add the eval failure and what we changed (best example: guessed dish ids, `evals/FAILURES.md` section 1).
-- [ ] README.md: read it through once more after the bonus features.
-
-### 4. Final checks before submitting
-- [ ] One full order through **Cursor** or Claude Desktop, if available. One client is enough; Inspector already lists the 13 tools.
-      Needs an email sign-up on Genie, then Profile → Create token.
-- [ ] Email sign-up and MCP token creation on the live site (tested only locally so far).
-- [ ] Fresh-clone check: clone the public repo, follow the README, run the tests.
-- [ ] Secret scan before the last push, then check that Render and Vercel both run the last commit.
-- [ ] Optional: a full eval against the deployed stack (about 10 minutes and $0.31), and a short demo video.
+### 3. Done on Dec 26
+- [x] Hidden-test rehearsal on the live `/mcp`: every trap refused. The list of checks is in CLAUDE.md.
+- [x] Hinglish, Hindi and time-of-day requests on the live site.
+- [x] Email sign-up, MCP token creation and revoking on the live site.
+- [x] Walkthrough answers in ARCHITECTURE.md ("Three design questions").
+- [x] Fresh clone of the public repo: install, seed, tests and typecheck pass.
+- [x] Secret scan before the push.
 
 ### 5. Known issues (optional fixes)
 - [ ] **#34, "a dessert under 150" in Hyderabad:** Genie should offer only what a search has returned.
 - [ ] **"Swap the paneer for something less spicy"** can pick another size of the same dish.
+- [ ] **Right after an order,** "what should I eat now" can answer "the dish you just ordered" instead of suggesting something. In a new chat it suggests.
 - [ ] **Slow replies:** two live replies took over 20 s on Dec 25; the next nine took 1.4 to 4 s. Cause unknown. Look in Vercel → Logs for lines containing `LLM`, around 8:15 to 8:20 pm.
 - [ ] **Chat limits are kept in memory**, so they reset when Render restarts, redeploys or sleeps. The uptime monitor prevents the sleep resets.
 
@@ -175,7 +162,7 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
 ---
 
 ## Day 4 (Dec 25): fix, bonus, docs
-**Status:** evals and fixes done. Bonus features and the walkthrough section are open; see "Pending work" at the top.
+**Status:** evals and fixes done. Three bonus features and the walkthrough section were finished on Dec 26.
 
 - Fix the failures from the first eval run and run it again. Record the before and after numbers.
 - Bonus features, cheapest first:
@@ -194,7 +181,7 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
 - Final full eval against the deployed stack.
 
 ## Day 5 (Dec 26 morning): buffer and checks
-**Status:** not started; the current list is in "Pending work" at the top.
+**Status:** done, except the optional demo video.
 
 - Hidden-test rehearsal against the deployed `/mcp` with fresh eval tokens:
   - an allergen trap (`add_to_cart` of an unsafe dish id → rejected);
@@ -216,8 +203,8 @@ success, violations, tool calls and latency. Pick the default for Genie and the 
 - [x] Guardrails enforced in code, with tests for allergens, diet, ₹2,000, injection, closed restaurants and confirmations
 - [x] Genie deployed: streaming, tool trace, live cart, preview before ordering
 - [x] Eval script: at least 25 intents, results in the README, failure log
-- [ ] README.md + ARCHITECTURE.md covering the 3 walkthrough topics
-- [ ] At least one bonus feature working live
+- [x] README.md + ARCHITECTURE.md covering the 3 walkthrough topics
+- [x] At least one bonus feature working live
 
 ## Open decisions
 - Opening hours: `render.yaml` sets `ENFORCE_OPEN_HOURS=false` so tests at night work. Set it to `true` after judging.

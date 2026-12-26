@@ -9,6 +9,14 @@ Genie web app (apps/web) ────────────┤                
 
 One Node process (`apps/api`) serves the REST API and the MCP server. Both are thin layers over `src/services`, so a rule cannot hold in one and be missing from the other. `src/domain` holds pure rules with no database access. The database is Neon Postgres when `DATABASE_URL` is set, and embedded PGlite otherwise.
 
+## Three design questions
+
+**Why does the confirmation id live in code?** A prompt is a request, not a guarantee. Any MCP client can connect with its own model and its own prompt, and hidden text in restaurant data can try to skip the yes. So the server refuses `place_order` without an id that it issued itself. The id belongs to one user and one exact cart, lasts 5 minutes and works once. Details: [Confirmation id](#confirmation-id).
+
+**How does the agent decide whether to ask or act?** It acts when the request gives any hint, because the profile fills in the rest and nothing is ordered before a yes to the preview. It asks one question when a wrong guess is likely: no hint at all, "make it two" with an empty cart, or a dish or restaurant that is unknown or refused. The model makes that choice, and code limits it: after one question it is told to act, and a request to choose ("what should I eat now?") is detected and must be acted on. Details: [Genie web app](#genie-web-app).
+
+**One eval failure, and what we changed.** After the user said "go ahead", the agent sometimes tried to add a different dish, such as `D0001`, which is in another city. The server refused the wrong dishes, but the order was never placed. There were two causes. To save tokens we had shortened old search results and dropped the dish ids, and a tool description used `D0001` as its example, so the model copied it. Now shortened results keep the ids, no description contains a real id (a test checks this), and an unknown id returns an error that says to search again. Together with two fixes to the test itself, the first eval went from 9/13 to 12/13, with no guessed ids. More in [evals/FAILURES.md](evals/FAILURES.md).
+
 ## Where safety is enforced
 
 | Risk | Enforced by |
