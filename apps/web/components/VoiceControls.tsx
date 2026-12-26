@@ -7,11 +7,22 @@ const LANGS: Array<{ id: SpeechLang; label: string; name: string }> = [{ id: "en
 
 export function MicButton({ voice }: { voice: Voice }) {
   if (!voice.canListen) return null;
-  const label = voice.listening ? "Stop listening" : "Speak to Genie";
+  return <button type="button" className="mic" aria-label="Speak to Genie" title="Speak to Genie" onClick={voice.listen}><MicIcon size={20} /></button>;
+}
+
+function MicIcon({ size }: { size: number }) {
+  return <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></svg>;
+}
+
+/** Replaces the message box while the microphone is open, so it is obvious that Genie is listening. */
+export function Listening({ voice }: { voice: Voice }) {
   return (
-    <button type="button" className="mic" aria-label={label} title={label} aria-pressed={voice.listening} onClick={voice.listen}>
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></svg>
-    </button>
+    <div className="listening" onKeyDown={(e) => { if (e.key === "Escape") voice.hush(); }}>
+      <p className="heard" lang={voice.lang} aria-live="polite">{voice.interim || "Listening… say what you feel like eating"}</p>
+      <button type="button" className="mic big" aria-label="Stop and send" title="Stop and send" onClick={voice.listen} autoFocus><MicIcon size={52} /></button>
+      <p className="muted">Tap when you are done</p>
+      <button type="button" className="link" onClick={voice.hush}>Cancel</button>
+    </div>
   );
 }
 

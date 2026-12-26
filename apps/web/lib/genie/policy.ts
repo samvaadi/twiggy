@@ -4,6 +4,7 @@
  */
 import type { UIMessage } from "ai";
 import { type Meal, mealNamed } from "./daytime";
+import type { RestaurantHit } from "../../../api/src/schemas";
 import { messageText, NOT_SENT, type ToolRun, toolRuns } from "./results";
 
 /** Hindi vowel signs can be typed in more than one way, so the lists and the message go through the same normalisation. */
@@ -23,7 +24,7 @@ const FILLER = wordSet("please pls plz place the my this that it order now go ah
   + "है हैं दो दे दीजिए दीजिये दिजिए सही मेरा भाई यह ये इसे इसको अभी ऑर्डर आर्डर प्लीज़ प्लीज रुपये रुपए");
 
 /** Lower-case words with single spaces, and numbers without their commas. */
-const plain = (text: string) =>
+export const plain = (text: string) =>
   text.toLowerCase().normalize("NFC").replace(/(\d),(?=\d)/g, "$1").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 
 /**
@@ -39,6 +40,22 @@ export function isYes(text: string, total?: number): boolean {
   return words.every((w) => YES.has(w) || FILLER.has(w) || (total !== undefined && w === String(total)));
 }
 
+/** The user says to order, not only "yes". The button under a preview sends this too. */
+const ORDER_IT = /\b(place|order|book|confirm|confirmed|mang(wa|a)\w*|bhej\w*)\b|ऑर्डर|आर्डर|म[ंँ]ग(वा|ा)|भेज|कन्फर्म|कंफर्म/u;
+const DONE = /\b(add|include|remove|change|replace|swap|switch|clear|search|hata|badal)\s*(kar|kr)?\s*(diya|diye|di|kiya|kiye|liya|gaya)\b|(जोड़|ऐड कर|हटा|बदल|ऐड) ?(दिया|दिये|दिए|दी|किया|लिया)/gu;
+const OFFERS_CHANGE = /\b(add|include|remove|change|replace|swap|switch|clear|empty|search|look|find|try|suggest|start|hata|badal|dhoondh?|dekh)\b(?! (anything|something|any) else(?! instead))|जोड़|ऐड|हटा|बदल|ढूंढ|ढूँढ|खोज/u;
+const ASKS_TO_ORDER = /\b(place|confirm)\b|\border (it|this|these|them|now)\b|\b(shall|should|can|may) i order\b|\bready to order\b|\border (kar|karu|karun|karoon)\b|ऑर्डर कर|आर्डर कर/u;
+
+/**
+ * What a bare "yes" to a reply with a preview would agree to. Genie sometimes shows an incomplete cart and asks "should I
+ * add the fries too?", and that yes used to place the order without them. "unclear" means both were asked at once.
+ */
+export function asksFor(reply: string): "order" | "change" | "unclear" {
+  const questions = (reply.normalize("NFC").match(/[^.!?？।\n]*[?？]/gu) ?? []).map((q) => plain(q).replace(DONE, " "));
+  if (!questions.some((q) => OFFERS_CHANGE.test(q))) return "order";
+  return questions.some((q) => ASKS_TO_ORDER.test(q)) ? "unclear" : "change";
+}
+
 const QUESTION_START = /^(ok |okay |and |but |so )?(how|what|when|where|which|why|who|is|are|does|will)\b/;
 const QUESTION_WORDS = wordSet("kitna kitne kitni kab kahan kaha kya kyun kyu kaun kaunsa kaunsi कितना कितने कितनी कब कहाँ कहां क्या क्यों कौन कौनसा कौनसी");
 const NO_WORDS = wordSet("no nope nahi nahin nai mat नहीं नही मत ना");
@@ -51,7 +68,7 @@ export function isQuestion(text: string): boolean {
   return !words.some((w) => NO_WORDS.has(w)) && (QUESTION_START.test(clean) || words.some((w) => QUESTION_WORDS.has(w)));
 }
 
-const SUGGEST = /\b(suggest|recommend|surprise me|what (should|can|do|shall) (i|we) (eat|have|order|get)|(you|u) (pick|choose|decide)|kya (khau|khaun|khaaun|khaaye|khaye|khayen|khaen|mangwau|mangwaun|mangwaye|order karu|order karun|order karoon)|(tum|aap) (hi )?(batao|bata do|bataiye|choose karo|decide karo))\b|क्या (खाऊँ|खाऊं|खाएं|खाएँ|खाये|मंगवाऊं|मंगाऊं)|सुझाव|सजेस्ट|रिकमेंड/u;
+const SUGGEST = /\b(suggest|recommend|(anything|whatever) (is fine|works|you (like|want))|surprise me|what (should|can|do|shall) (i|we) (eat|have|order|get)|(you|u) (pick|choose|decide)|kya (khau|khaun|khaaun|khaaye|khaye|khayen|khaen|mangwau|mangwaun|mangwaye|order karu|order karun|order karoon)|(tum|aap) (hi )?(batao|bata do|bataiye|choose karo|decide karo))\b|क्या (खाऊँ|खाऊं|खाएं|खाएँ|खाये|मंगवाऊं|मंगाऊं)|सुझाव|सजेस्ट|रिकमेंड/u;
 
 /** The user leaves the choice to Genie ("what should I eat now"), which is a reason to act and not to ask. */
 export const wantsSuggestion = (text: string): boolean => SUGGEST.test(plain(text));
@@ -105,6 +122,10 @@ export interface Turn {
   approved: Pending | null;
   /** A preview is waiting, but the latest message is not a clear yes. */
   awaiting: Pending | null;
+  /** The user said yes, but Genie had offered to change the order, so it is not an approval. */
+  agreedChange?: boolean;
+  /** The request that this message only answers, when Genie had asked something. It holds the dish names. */
+  request?: string;
   /** The user pressed "Review order", or asked something about the waiting preview ("how long will it take?"). */
   previewFirst: boolean;
   /** The user asked Genie to choose. */
@@ -115,26 +136,42 @@ export interface Turn {
   usual?: "usual" | "last";
   /** The meal the user named, if any. */
   meal?: Meal;
+  /** The user accepted Genie's offer after a search that found nothing: the dishes that search suggested instead. */
+  offered: RestaurantHit[];
   /** Genie's last message was already a question, so it must act now. */
   alreadyAsked: boolean;
+}
+
+/** The alternatives from the last search in a reply, if that search found nothing else. */
+function alternativesIn(reply: UIMessage | undefined): RestaurantHit[] {
+  const search = toolRuns(reply).findLast((r) => r.name === "search_restaurants" && r.state === "ok");
+  const found = search?.data as { restaurants?: unknown[]; alternatives?: RestaurantHit[] } | undefined;
+  return found && !found.restaurants?.length ? found.alternatives ?? [] : [];
 }
 
 export function readTurn(messages: UIMessage[]): Turn {
   const last = messages.at(-1);
   const before = messages.slice(0, -1);
   const pending = last?.role === "user" ? pendingPreview(before) : null;
-  const yes = !!pending && isYes(messageText(last), pending.total);
   const lastReply = before.findLast((m) => m.role === "assistant");
+  const agreed = !!pending && isYes(messageText(last), pending.total);
+  const asked = !agreed || pending.highValue || ORDER_IT.test(plain(messageText(last))) ? "order" : asksFor(messageText(lastReply));
+  const yes = agreed && asked === "order";
   const onlyLooked = toolRuns(lastReply).every((r) => r.state !== "ok" || LOOKUPS.has(r.name));
+  const text = messageText(last);
+  const alreadyAsked = !pending && onlyLooked && /\?/.test(messageText(lastReply));
   return {
     approved: yes ? pending : null,
     awaiting: pending && !yes ? pending : null,
-    previewFirst: last?.role === "user" && (messageText(last) === PREVIEW_REQUEST || (!!pending && isQuestion(messageText(last)))),
+    agreedChange: asked === "change",
+    request: alreadyAsked || asked === "change" ? messageText(before.findLast((m) => m.role === "user" && !isYes(messageText(m)))) || undefined : undefined,
+    previewFirst: last?.role === "user" && (messageText(last) === PREVIEW_REQUEST || asked === "unclear" || (!!pending && isQuestion(messageText(last)))),
     usual: last?.role === "user" ? wantsUsual(messageText(last), !!lastReply) : undefined,
     somethingNew: NEW_ONE.test(plain(messageText(last))),
     suggest: last?.role === "user" && wantsSuggestion(messageText(last)),
     meal: last?.role === "user" ? mealNamed(messageText(last)) : undefined,
-    alreadyAsked: !pending && onlyLooked && /\?/.test(messageText(lastReply)),
+    offered: alreadyAsked && (wantsSuggestion(text) || isYes(text)) ? alternativesIn(lastReply) : [],
+    alreadyAsked,
   };
 }
 

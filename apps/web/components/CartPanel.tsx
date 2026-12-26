@@ -22,7 +22,7 @@ export function CartPanel({ cart, error, busy, change, send }: Props) {
       <div className="cart-body">
         <h2>Your cart</h2>
         {error && <p className="error" role="alert">{error}</p>}
-        {!cart?.items.length && !error && <p className="muted">{cart ? "Nothing here yet. Dishes appear as Genie adds them." : "Loading…"}</p>}
+        {!cart?.items.length && !error && <p className="muted">{cart ? "Nothing here yet. Ask Genie, or add dishes from the menu." : "Loading…"}</p>}
         {!!cart?.items.length && (
           <>
             <p className="from">{cart.restaurant?.name}<small>About {cart.eta_minutes} min</small></p>

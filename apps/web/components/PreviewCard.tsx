@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { rupees } from "@/lib/client";
 import { PREVIEW_REQUEST } from "@/lib/genie/policy";
+import { quickReplies } from "@/lib/orders";
 import type { Cart, Preview } from "@/lib/types";
 import { Totals } from "./CartPanel";
 import { DietMark } from "./Dish";
@@ -33,10 +34,16 @@ export function PreviewCard({ preview, active, cart, send }: { preview: Preview;
       </ul>
       <Totals cart={preview} />
       <p className="to">About {preview.eta_minutes} min to {preview.delivery_address}</p>
+      {!!preview.not_included?.length && <p className="warn">Not in this order: {preview.not_included.join(", ")}.</p>}
       {preview.over_budget && <p className="warn">Above your usual {rupees(preview.budget)} budget.</p>}
       {active && (expired || changed
         ? <div className="actions"><p className="muted">{changed ? "The cart has changed since this preview." : "This preview has expired."}</p><button type="button" onClick={() => send(PREVIEW_REQUEST)}>Preview again</button></div>
-        : <div className="actions"><button type="button" className="primary" onClick={() => send("Yes, place the order")}>Yes, place the order</button><button type="button" onClick={() => send("No, don't order this")}>Not this</button></div>)}
+        : (
+          <>
+            <div className="actions"><button type="button" className="primary" onClick={() => send("Yes, place the order")}>Yes, place the order</button><button type="button" onClick={() => send("No, don't order this")}>Not this</button></div>
+            <div className="chips quick" role="group" aria-label="Change it">{quickReplies(preview).map((q) => <button key={q.label} type="button" className="chip" onClick={() => send(q.text)}>{q.label}</button>)}</div>
+          </>
+        ))}
     </section>
   );
 }

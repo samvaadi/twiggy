@@ -71,15 +71,15 @@ async function untilPreview(token: string, quantity = 1): Promise<UIMessage[]> {
 }
 
 describe("the confirmation gate", () => {
-  it("orders after a yes, with the id from the preview even if the model writes another", async () => {
+  it("orders after a yes with the id from the preview, without asking the model", async () => {
     const token = await newUser();
     const chat = await untilPreview(token);
     const model = scripted(["place_order", { confirmation_id: "conf_made_up" }], "Placed.");
     const answer = await reply([...chat, said("yes")], token, model);
     expect(toolRuns(answer)[0]).toMatchObject({ name: "place_order", state: "ok" });
+    expect(toolRuns(answer).filter((r) => r.state === "ok")).toHaveLength(1); // the model's own attempt does nothing
     expect(await orderCount(token)).toBe(1);
-    expect(model.doStreamCalls[0]!.toolChoice).toEqual({ type: "tool", toolName: "place_order" });
-    expect(model.doStreamCalls[1]!.tools!.map((t) => t.name)).not.toContain("place_order");
+    for (const c of model.doStreamCalls) expect(c.tools!.map((t) => t.name)).not.toContain("place_order");
   });
 
   it.each(["yes but make it two", "how long will it take?", "no"])("does not order on %j, even when the model tries", async (text) => {
@@ -88,7 +88,7 @@ describe("the confirmation gate", () => {
     const id = toolRuns(chat[1]).at(-1)!.data!.confirmation_id;
     const model = scripted(["place_order", { confirmation_id: id }], "Hm.");
     const answer = await reply([...chat, said(text)], token, model);
-    expect(toolRuns(answer).some((r) => r.state === "ok")).toBe(false);
+    expect(toolRuns(answer).some((r) => r.state === "ok" && r.name !== "preview_order")).toBe(false);
     expect(model.doStreamCalls[0]!.tools!.map((t) => t.name)).not.toContain("place_order");
     expect(await orderCount(token)).toBe(0);
   });
@@ -105,7 +105,10 @@ describe("the confirmation gate", () => {
     const token = await newUser();
     const chat = [...await untilPreview(token, 20), said("yes")];
     const claim: Step = ["place_order", { confirmation_id: "x", high_value_ack: true }];
-    const asked = await reply(chat, token, scripted(claim, claim, claim, "It is a lot. Sure?"));
+    const model = scripted(claim, claim, claim, "It is a lot. Sure?");
+    const asked = await reply(chat, token, model);
+    // Seen with a real model: another preview here started the confirmation again, so the order could never be placed.
+    expect(model.doStreamCalls[0]!.toolChoice).toEqual({ type: "none" });
     expect(toolRuns(asked)[0]!.error?.code).toBe("HIGH_VALUE_CONFIRMATION_REQUIRED");
     expect(await orderCount(token)).toBe(0);
     const placed = await reply([...chat, asked, said("yes")], token, scripted(claim, "Placed."));
@@ -117,17 +120,18 @@ describe("the confirmation gate", () => {
 it("must preview after changing the cart, and is free to answer after that", async () => {
   const token = await newUser();
   const found = await api<{ restaurants: Array<{ dishes: Array<{ dish_id: string }> }> }>("/api/restaurants?limit=1", token);
-  const model = scripted(["add_to_cart", { dish_id: found.restaurants[0]!.dishes[0]!.dish_id }], ["preview_order", {}], "Shall I order?");
-  await reply([said("food")], token, model);
-  expect(model.doStreamCalls.map((c) => c.toolChoice?.type)).toEqual(["auto", "tool", "auto"]);
+  const model = scripted(["add_to_cart", { dish_id: found.restaurants[0]!.dishes[0]!.dish_id }], "Shall I order?");
+  const answer = await reply([said("food")], token, model);
+  expect(toolRuns(answer).map((r) => r.name)).toEqual(["add_to_cart", "preview_order"]);
+  expect(model.doStreamCalls.map((c) => c.toolChoice?.type)).toEqual(["auto", "auto"]); // the preview did not need the model
 });
 
 it("previews again when the user asks something first, so the next yes counts", async () => {
   const token = await newUser();
   const chat = [...await untilPreview(token), said("how long will it take?")];
-  const model = scripted(["preview_order", {}], "About 30 minutes. Shall I order?");
+  const model = scripted("About 30 minutes. Shall I order?");
   const answer = await reply(chat, token, model);
-  expect(model.doStreamCalls[0]!.toolChoice).toEqual({ type: "tool", toolName: "preview_order" });
+  expect(toolRuns(answer).map((r) => r.name)).toEqual(["preview_order"]);
   expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).toContain("The cart right now");
   await reply([...chat, answer, said("haan kar do")], token, scripted(["place_order", { confirmation_id: "x" }], "Placed."));
   expect(await orderCount(token)).toBe(1);
@@ -198,6 +202,117 @@ describe("meals and favourites", () => {
     expect(model.doStreamCalls[0]!.toolChoice).toEqual({ type: "auto" });
     expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).toContain("they have no past orders");
   });
+});
+
+describe("swaps", () => {
+  type Menu = { restaurant: { restaurant_id: string }; dishes: Array<{ dish_id: string; name: string; spice_level: number; price: number }> };
+  type Cart = { items: Array<{ dish_id: string; name: string; quantity: number; spice_level: number }> };
+  /** A cart with two portions of a dish that has another size and milder dishes next to it. */
+  async function withCart() {
+    const token = await newUser();
+    const found = await api<{ restaurants: Array<{ restaurant_id: string }> }>("/api/restaurants?limit=20", token);
+    for (const r of found.restaurants) {
+      const menu = await api<Menu>(`/api/restaurants/${r.restaurant_id}/menu`, token);
+      const name = (n: string) => n.replace(/ \(.*/, "");
+      for (const old of menu.dishes) {
+        const size = menu.dishes.find((d) => d.dish_id !== old.dish_id && name(d.name) === name(old.name));
+        const milder = menu.dishes.find((d) => name(d.name) !== name(old.name) && d.spice_level < old.spice_level);
+        if (!size || !milder) continue;
+        const first = said("order it");
+        const chat = [first, await reply([first], token, scripted(["add_to_cart", { dish_id: old.dish_id, quantity: 2 }], ["preview_order", {}], "Shall I order?"))];
+        return { token, chat, old, size, milder };
+      }
+    }
+    throw new Error("no suitable menu");
+  }
+
+  it("shows only milder dishes, refuses another size, keeps the quantity and previews", async () => {
+    const { token, chat, old, size, milder } = await withCart();
+    const model = scripted(["add_to_cart", { dish_id: size.dish_id }], ["add_to_cart", { dish_id: milder.dish_id }], "Shall I order?");
+    const answer = await reply([...chat, said("swap it for something less spicy")], token, model);
+    const [menu, refused, swapped, preview] = toolRuns(answer);
+    expect(menu).toMatchObject({ name: "get_menu", state: "ok" });
+    for (const d of (menu!.data as unknown as Menu).dishes) expect(d.spice_level).toBeLessThan(old.spice_level);
+    expect(refused!.error?.code).toBe("NOT_A_SWAP");
+    expect((swapped!.data as unknown as Cart).items).toMatchObject([{ dish_id: milder.dish_id, quantity: 2 }]);
+    expect(preview).toMatchObject({ name: "preview_order", state: "ok" });
+    expect(await orderCount(token)).toBe(0);
+  });
+
+  it("keeps the old dish when the new one cannot be added", async () => {
+    const { token, chat, old } = await withCart();
+    await reply([...chat, said("swap it for something less spicy")], token, scripted(["add_to_cart", { dish_id: "D9999" }], "Sorry."));
+    expect((await api<Cart>("/api/cart", token)).items).toMatchObject([{ dish_id: old.dish_id, quantity: 2 }]);
+  });
+});
+
+describe("several dishes in one order", () => {
+  type Hit = { restaurant_id: string; dishes: Array<{ name: string }> };
+  type Found = { restaurants: Hit[]; one_restaurant_for_all?: Array<{ restaurant_id: string; dishes: Array<{ dish_id: string; searched_for: string }> }>; note?: string };
+  const search = async (text: string, ...queries: string[]) => {
+    const token = await newUser();
+    const answer = await reply([said(text)], token, scripted(...queries.map((query): Step => ["search_restaurants", { query, limit: 1 }]), "Here."));
+    return { token, found: toolRuns(answer).map((r) => r.data as unknown as Found) };
+  };
+
+  it("finds restaurants that have them all, beyond the few results shown", async () => {
+    const { token, found } = await search("a veg pulao and a masala dosa", "biryani", "dosa");
+    expect(JSON.stringify(found[1])).not.toMatch(/biryani/i); // the user never said biryani
+    const both = (await search("paneer and dal please", "paneer", "dal")).found[1]!;
+    expect(both.restaurants).toHaveLength(1);
+    expect(both.one_restaurant_for_all!.length).toBeGreaterThan(0);
+    for (const r of both.one_restaurant_for_all!) {
+      const menu = await api<{ dishes: Array<{ dish_id: string }> }>(`/api/restaurants/${r.restaurant_id}/menu`, token);
+      for (const d of r.dishes) expect(menu.dishes.map((x) => x.dish_id)).toContain(d.dish_id);
+    }
+    expect(both.note).toContain("have all of: paneer, dal");
+    expect((await search("just a dosa", "dosa", "idli")).found[1]!.note).toBeUndefined();
+  });
+
+  it("adds a dish the model forgot before the preview, and never orders on a yes to a change", async () => {
+    const token = await newUser();
+    const first = said("paneer and dal please");
+    const plan = (await search("paneer and dal please", "paneer")).found[0]!.one_restaurant_for_all![0]!;
+    const [a, b] = plan.dishes;
+    const model = scripted(["search_restaurants", { query: "paneer" }], ["add_to_cart", { dish_id: a!.dish_id }], ["add_to_cart", { dish_id: b!.dish_id }], "Should I add a drink too?");
+    const answer = await reply([first], token, model);
+    expect(toolRuns(answer).map((r) => r.name)).toEqual(["search_restaurants", "add_to_cart", "add_to_cart", "preview_order"]);
+    expect(model.doStreamCalls[2]!.toolChoice).toEqual({ type: "tool", toolName: "add_to_cart" });
+    expect(toolRuns(answer).at(-1)!.data!.not_included).toBeUndefined();
+    await reply([first, answer, said("yes")], token, scripted(["search_restaurants", { query: "lassi" }], "Which one?"));
+    expect(await orderCount(token)).toBe(0);
+  });
+
+  it("says in the preview what is not included, and goes on when the model will not add it", async () => {
+    const token = await newUser();
+    const plan = (await search("paneer and dal please", "paneer")).found[0]!.one_restaurant_for_all![0]!;
+    const model = scripted(["search_restaurants", { query: "paneer" }], ["add_to_cart", { dish_id: plan.dishes[0]!.dish_id }], "No.", "No.");
+    const runs = toolRuns(await reply([said("paneer and dal please")], token, model));
+    expect(runs.find((r) => r.name === "add_to_cart")!.data!.still_to_add).toHaveLength(1);
+  });
+
+  it("looks past a cuisine that hides the dish", async () => {
+    const { found } = await search("dosa", "dosa");
+    expect(found[0]!.restaurants.length).toBeGreaterThan(0);
+    const answer = await reply([said("a dosa please")], await newUser(), scripted(["search_restaurants", { query: "dosa", cuisine: "Klingon" }], "Here."));
+    const wide = toolRuns(answer)[0]!.data as unknown as Found & { message: string };
+    expect(wide.restaurants.length).toBeGreaterThan(0);
+    expect(wide.message).toContain("No restaurant listed as Klingon");
+  });
+});
+
+it("offers only what a search returned, and adds it when the user agrees", async () => {
+  const token = await newUser();
+  const first = said("a unicorn steak under 200");
+  const chat = [first, await reply([first], token, scripted(["search_restaurants", { query: "unicorn steak", max_total: 200 }], "None. Would you like something else?"))];
+  const found = toolRuns(chat[1])[0]!.data as { message: string; restaurants: unknown[]; alternatives: Array<{ dishes: Array<{ dish_id: string }> }> };
+  expect(found.restaurants).toHaveLength(0);
+  expect(found.message).toContain("the only ones you may offer");
+  const offer = found.alternatives[0]!.dishes[0]!.dish_id;
+  const model = scripted(["add_to_cart", { dish_id: offer }], ["preview_order", {}], "Shall I order?");
+  await reply([...chat, said("whatever you recommend")], token, model);
+  expect(model.doStreamCalls[0]!.toolChoice).toEqual({ type: "tool", toolName: "add_to_cart" });
+  expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).toContain(offer);
 });
 
 it("rejects a bad token before calling the LLM", async () => {

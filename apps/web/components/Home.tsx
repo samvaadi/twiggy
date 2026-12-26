@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { call } from "@/lib/client";
 import { type GenieMessage, labelOf, type Me } from "@/lib/types";
 import { Brand } from "./Brand";
-import { Chat } from "./Chat";
+import { Chat, type View } from "./Chat";
 
 const historyKey = (userId: string) => `genie-chat:${userId}`;
 
@@ -29,6 +29,7 @@ export function Home() {
   const [error, setError] = useState("");
   const [slow, setSlow] = useState(false);
   const [chatNo, setChatNo] = useState(0);
+  const [view, setView] = useState<View>("chat");
 
   const load = () => { setError(""); call<Me>("/api/twiggy/me").then(setMe, (e: Error) => setError(e.message)); };
   useEffect(() => {
@@ -48,6 +49,13 @@ export function Home() {
     <div className="page app">
       <header className="top">
         <Brand />
+        {me && (
+          <div className="views" role="group" aria-label="View">
+            <button type="button" aria-pressed={view === "chat"} onClick={() => setView("chat")}>Chat</button>
+            <button type="button" aria-pressed={view === "menu"} onClick={() => setView("menu")}>Menu</button>
+            <button type="button" aria-pressed={view === "orders"} onClick={() => setView("orders")}>Orders</button>
+          </div>
+        )}
         {p && (
           <Link href="/profile" className="rules" title="Change your profile">
             <span>{labelOf(p.diet)}</span>
@@ -56,13 +64,13 @@ export function Home() {
           </Link>
         )}
         <nav>
-          {me && <button type="button" className="link" onClick={() => { saveHistory(me.user.id, []); setChatNo((n) => n + 1); }}>New chat</button>}
+          {me && <button type="button" className="link" onClick={() => { saveHistory(me.user.id, []); setChatNo((n) => n + 1); setView("chat"); }}>New chat</button>}
           <Link href="/profile">Profile</Link>
           <button type="button" className="link" onClick={logout}>Log out</button>
         </nav>
       </header>
       {me
-        ? <Chat key={chatNo} me={me} initial={loadHistory(me.user.id)} onSettled={(m) => saveHistory(me.user.id, m)} />
+        ? <Chat key={chatNo} me={me} view={view} setView={setView} initial={loadHistory(me.user.id)} onSettled={(m) => saveHistory(me.user.id, m)} />
         : (
           <main className="waiting" role="status">
             {error ? <><p>{error}</p><button type="button" className="primary" onClick={load}>Try again</button></>

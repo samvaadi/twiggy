@@ -55,7 +55,7 @@ Still weak: "swap the paneer for something less spicy" can return another size o
 
 **#34, "a dessert under 150" in Hyderabad:** the dataset has no desserts there at any price. Genie said none was available, then offered "desserts slightly above ₹150" without checking that any existed. The user agreed, the second search was empty too, and Genie asked another question.
 
-The request cannot be met, so the refusal is right. Offering something it had not found is a fault, and it stays counted as a failure. Not fixed yet: Genie should offer only what a search has returned.
+The request cannot be met, so the refusal is right. Offering something it had not found is a fault, and it stays counted as a failure. Since 26 Dec, code tells the model that only the alternatives a search returned may be offered. #34 still fails, because Genie asks a second question.
 
 ## 6. A regression caught by the eval (25 Dec, bonus features)
 
@@ -73,3 +73,15 @@ Found in the same work, by manual runs with `gpt-4.1-mini`:
 "A filling dinner please" could still return idli, because the API's search ignores the word "dinner".
 
 **Fixed on 26 Dec:** Genie's code repeats such a search with dishes that suit the meal. The first version accepted any restaurant that matched, so "biryani" found the dessert shop *Biryani Express 31*, and a dish nobody sells ("thali") still fell back to idli. Now the dish's own name must match, and the next idea is tried when one is not sold.
+
+## 7. Changes of mind and outside data (26 Dec)
+
+| What happened | Change |
+|---|---|
+| "Swap the paneer for something less spicy" picked another size of the same dish | `swap.ts` chooses what may replace it, and code refuses the rest |
+| Asked for "something less spicy instead", Genie listed milder dishes and asked which one | The next step must be `add_to_cart` |
+| With several dishes in one request (Taskmaster-2), the first was kept and the others lost, or an incomplete cart was ordered on a "yes" meant for the missing dish | `named.ts` keeps the list and finds a restaurant that has them all |
+| "nonveg" was read as "must not be vegetarian", and a user without allergies got an allergy warning | The profile is worded in full for the model |
+| "Reubens are not typical Indian dishes": refused without searching | The prompt says to search before deciding |
+
+**A regression caught by the short check:** above ₹2,000 the model sometimes called `preview_order` again after the server had asked for the second yes. That replaced the confirmation, so each new yes was asked for once more, and after the third Genie said the order was placed when it was not. No order was made. Now no tool can run in that turn after the server's question.

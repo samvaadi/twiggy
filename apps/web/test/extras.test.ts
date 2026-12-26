@@ -19,7 +19,7 @@ describe("time of day", () => {
 
   it("tells the model the Indian time and what suits it", () => {
     const profile = { diet: "veg", allergens: [], city: "X", address: "Y", budget: 500 };
-    const turn = { approved: null, awaiting: null, previewFirst: false, suggest: false, alreadyAsked: false };
+    const turn = { approved: null, awaiting: null, previewFirst: false, suggest: false, offered: [], alreadyAsked: false };
     const text = buildInstructions(profile, { restaurant: null, items: [], total: 0 } as never, undefined, turn, india("08:05"), "Hinglish");
     expect(clockAt(india("08:05"))).toBe("8:05 AM");
     expect(text).toContain("8:05 AM in India: breakfast time");

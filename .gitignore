@@ -16,3 +16,5 @@ next-env.d.ts
 .vercel
 # may hold a personal MCP token
 .cursor/
+# downloaded third-party datasets
+evals/data-external/

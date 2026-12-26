@@ -11,6 +11,8 @@
     "typecheck": "npm run typecheck --workspaces",
     "seed": "npm run seed -w apps/api",
     "evals": "tsx evals/run.ts",
+    "evals:chats": "tsx evals/chats.ts",
+    "evals:external": "tsx evals/external.ts",
     "compare-models": "tsx evals/compare-models.ts",
     "dev:api:neon": "tsx watch --env-file=.env.local apps/api/src/server.ts"
   },

@@ -121,6 +121,34 @@ export function withFallback(models: Model[]): Model {
   });
 }
 
+/**
+ * Answers a forced tool call without asking the LLM. When code has already decided the tool and its arguments, the LLM's
+ * answer could only cost time and tokens. Anything not in `calls` goes to the model as usual.
+ */
+export function withoutForcedCalls(model: Model, calls: Record<string, unknown>): Model {
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      wrapStream: async ({ doStream, params }) => {
+        const name = params.toolChoice?.type === "tool" ? params.toolChoice.toolName : undefined;
+        if (!name || !Object.hasOwn(calls, name)) return doStream();
+        return {
+          stream: new ReadableStream({
+            start(c) {
+              c.enqueue({ type: "stream-start", warnings: [] });
+              c.enqueue({ type: "tool-call", toolCallId: `call_${crypto.randomUUID().replaceAll("-", "")}`, toolName: name, input: JSON.stringify(calls[name]) });
+              c.enqueue({ type: "finish", finishReason: { unified: "tool-calls", raw: undefined }, usage: NO_USAGE });
+              c.close();
+            },
+          }),
+        };
+      },
+    },
+  });
+}
+const NO_USAGE = { inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 0, text: 0, reasoning: 0 } };
+
 /** Builds the model from "provider:model,provider:model". Providers without a key are skipped. */
 export function modelFromEnv(env: Env): Model {
   const models = (env.LLM_CHAIN?.trim() || DEFAULT_CHAIN).split(",").map((spec) => {

@@ -51,11 +51,17 @@ The agent (`apps/web/lib/genie`) connects to `/mcp` with the user's token, like 
 
 **Ask or act.** Genie acts when the request gives any hint (dish, cuisine, taste, meal, diet or price), because the profile answers the rest and the user can still say no to the preview. It asks one question when there is no hint, when "make it two" meets an empty cart, or when a dish or restaurant is unknown or refused. The model makes this choice from the instructions. Code detects that Genie's last message was already a question and tells it to act.
 
+**Several dishes.** An order comes from one restaurant. The model used to take the best restaurant for the first dish and lose the others. `named.ts` keeps the list of dishes the user named, adds to each search result which restaurants sell them all, and forces another `add_to_cart` while one is missing and available. The preview card lists anything left out.
+
+**Swaps.** For "swap the paneer for something less spicy", `swap.ts` works out which cart item is meant, and `tools.ts` shows the model only dishes that are really different, and milder or cheaper if that was asked. The old dish is removed only after the new one was accepted, and the quantity stays.
+
+**Skipped LLM calls.** When code already knows the next call and its arguments (the preview after a cart change, the order after a yes), `withoutForcedCalls()` in `providers.ts` answers without calling the LLM. The gate in `policy.ts` is the same.
+
 **Hinglish and Hindi.** Code decides two things here, because the model was unreliable at them. `isYes()` knows yes in English, Hinglish and Devanagari, including English words as Hindi speech recognition spells them ("यस", "कन्फर्म"); any other word, such as "lekin" or "nahi", means it is not a yes. `language.ts` picks the reply language from the newest message that shows one, so pressing the English "Yes" button does not switch a Hinglish chat to English.
 
 **Time of day.** `daytime.ts` maps Indian time to a meal and the dishes that suit it. A meal the user names wins over the clock (`mealNamed()`), and the time alone is never a reason to order. `wantsSuggestion()` detects requests such as "what should I eat now", and then Genie must act instead of asking.
 
-The API's search ignores words such as "dinner", so a search for only that returned the best-rated dish of any kind (idli, once). `searchByIdea()` in `agent.ts` then searches for dishes that suit the meal and returns the first one that is sold, with the user's limits kept. A dish the user named is never replaced.
+The API's search ignores words such as "dinner", so a search for only that returned the best-rated dish of any kind (idli, once). `searchByIdea()` in `tools.ts` then searches for dishes that suit the meal and returns the first one that is sold, with the user's limits kept. A dish the user named is never replaced.
 
 **Favourites.** `favourites.ts` works out the usual order, the last order and a favourite for each meal from the user's last 20 orders, without cancelled ones. They are loaded only when the user asks for their usual or for a suggestion. A favourite is added through `add_to_cart` like any other dish, so a new allergy or a closed restaurant still blocks it, and it still needs a preview and a yes.
 

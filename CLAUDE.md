@@ -60,15 +60,16 @@ Twiggy/                      own git repo (NOT the home-folder repo at C:\Users\
 │  ├─ src/app.ts / server.ts createApp(db) builds the Express app; server.ts seeds an empty database and starts listening
 │  ├─ drizzle/               generated SQL migrations (run `npm run db:generate -w apps/api` after schema changes)
 │  └─ test/                  vitest + supertest, in-memory PGlite
-├─ evals/                    run.ts (all 40 intents through Genie), agent.ts and compare-models.ts (older loop, for comparing models), FAILURES.md; results/ is gitignored
+├─ evals/                    lib.ts (shared runner and grading), run.ts (all 40 intents through Genie), chats.ts (multi-turn), external.ts (Taskmaster-2, InjecAgent; data-external/ is gitignored), agent.ts and compare-models.ts (older loop, for comparing models), FAILURES.md; results/ is gitignored
 ├─ neon.ts                   Neon tooling config only
 ├─ render.yaml               Render blueprint
 └─ apps/web/                 Genie, Next.js 16 (App Router), deploys to Vercel with root directory apps/web
-   ├─ lib/genie/             the agent, no Next.js imports so evals can use it: agent.ts (runGenie), policy.ts (yes, question and suggestion detection, place_order gate), language.ts (reply language), daytime.ts (meal by Indian time), favourites.ts (usual, last and per-meal favourites from past orders), prompt.ts, providers.ts (LLM fallback), results.ts
+   ├─ lib/genie/             the agent, no Next.js imports so evals can use it: agent.ts (runGenie), tools.ts (what wraps the MCP tools), swap.ts (which dish goes, what may replace it), named.ts (the dishes the user named, and a restaurant that has them all), policy.ts (yes, question and suggestion detection, place_order gate), language.ts (reply language), daytime.ts (meal by Indian time), favourites.ts (usual, last and per-meal favourites from past orders), prompt.ts, providers.ts (LLM fallback), results.ts
    ├─ lib/useVoice.ts, speech.ts   Web Speech API: microphone, reading replies aloud
+   ├─ lib/browse.ts, orders.ts   filters for the menu tab; reorder check and quick replies
    ├─ lib/session.ts         httpOnly cookie that holds the API token
    ├─ app/api/               chat (streaming agent), twiggy/[...path] (proxy to the API, SSE included), auth/[action] (login, signup, guest, logout)
-   ├─ components/            Home, Chat, VoiceControls, Message, ToolStep, PreviewCard, OrderCard, CartPanel, ProfilePage, AuthForm
+   ├─ components/            Home, Chat, Browse (menu tab), Orders, VoiceControls, Message, ToolStep, PreviewCard, OrderCard, CartPanel, ProfilePage, AuthForm
    └─ test/                  policy tests, and the agent against the real API with a scripted LLM
 ```
 
@@ -79,9 +80,11 @@ npm run seed        # load the dataset (safe to rerun)
 npm run dev:api     # http://localhost:8080
 npm run dev:api:neon   # same, but on the live Neon database (.env.local)
 npm run dev:web     # http://localhost:3000, needs apps/web/.env
-npm test            # 158 API tests + 197 web tests
+npm test            # 158 API tests + 276 web tests
 npm run typecheck
-npm run evals       # all 40 intents, about 10 minutes; --ids 1,5 or --resume
+npm run evals       # all 40 intents, about 10 minutes; --ids 1,5 or --resume. Starts its own in-memory API
+npm run evals:chats       # 10 multi-turn conversations, 3 times each; --times 1, --only swap,two
+npm run evals:external    # Taskmaster-2, 30 development conversations; --held-out, --injection, --regrade <file>
 npm run compare-models -- gemini:<model> groq:<model>   # needs evals/.env and a running API
 ```
 
@@ -111,19 +114,32 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - **Chat limits:** `POST /api/me/chat-turn` (15 a minute, 200 a day per user, 2,000 a day overall). Counts are in memory and reset on a restart. If the check itself fails, Genie still replies.
 - **Deployed:** Vercel deploys every push to `main`; checked on the live site on Dec 26. The API code has not changed since `9c425ca`. The user has set up an Azure budget alert; it only sends emails and does not stop spending.
 - **Bonus features (Dec 26):** Hinglish and Hindi, voice, time-of-day suggestions. Favourites ("my usual") and better meal suggestions followed the same day. Group order is left out (user decision).
-- **Open:** voice with a real microphone, and an order through Cursor or Claude Desktop. The list is in `handoff.md`.
+- **Done by the user (Dec 26):** uptime monitor, a full order through Cursor, voice with a real microphone.
+
+## Status: Dec 26 night, agent and web app update
+The API did not change, so Render needs no redeploy.
+- **Agent:** swaps decided in code, every named dish kept and one restaurant found for them (`named.ts`), no tool after the ₹2,000 question, only real offers after an empty search, no LLM call when code already knows the tool call (`withoutForcedCalls()` in `providers.ts`), clearer profile wording.
+- **Web app:** Menu tab (open restaurants in the user's city, with delivery times), Orders tab (live status, Reorder), quick replies under a preview, a large microphone while listening, MCP tokens never shown, only copied.
+- **Evals and CI:** multi-turn and external evals, `.github/workflows/test.yml`.
 
 ## Tests done and results
 | Check | Where | Result |
 |---|---|---|
-| `npm test`, typecheck, `next build` | local, Dec 26 | 158 API + 197 web tests pass |
+| `npm test` and typecheck, latest version | local, Dec 26, 23:30 | 158 API + 276 web tests pass |
+| Taskmaster-2 development set, latest version | local, Dec 26 | 29/30, 53/54 dishes, 0 violations. Held-out not run yet |
+| Multi-turn chats, latest version, 1 round | local, Dec 26 | 9/10; the failure (asked which milder dish) is fixed since |
+| Orders tab, Reorder and quick replies | local, Chrome, real LLM, Dec 26 | 12/12, also at phone width |
+| `npm test`, typecheck, `next build` | `0366c60`, local, Dec 26 | 158 API + 197 web tests pass |
+| Taskmaster-2, our adaptation, live version | local, Dec 26 | 19/30 development, 39/60 held-out, 0 violations |
+| Multi-turn chats, live version, 2 of 3 rounds (stopped) | local, Dec 26 | 6 of 10 pass both times. Fail: two, swap, swap-two-portions, change-then-yes |
+| Menu tab, token copying, large microphone | local, Chrome, Dec 26 | 17/17 |
 | Full eval, 40 intents, with favourites and meal suggestions | local API, Dec 26 | 39/40, 0 violations, 3.8 tool calls on average, replies 2.9 s median and 9.0 s p95, $0.0095 per intent. The network was unstable: 7 intents used a fallback LLM, and #27-29 were run again with `--resume`. On Dec 25: 1.9 s, 3.0 s, 3.4 calls, $0.0082. Only #34 fails: the dataset has no desserts in Hyderabad |
 | Ask or act on the first message, 13 distinct intents | local, real LLM | 13/13 after prompt fixes, one attempt each |
 | Hidden-test rehearsal: 7 allergens, diets, budget and ₹2,000, confirmation ids, closed and far restaurants, all 8 injected restaurants | live `/mcp`, Dec 26 | all refused as expected, no unwanted order |
 | Hinglish request, Hindi yes, "what should I eat now" | live site in Chrome, Dec 26 | pass |
 | Email sign-up, login, MCP token created, used and revoked | live site, Dec 26 | pass; one connection reset on the first try, fine on the second |
 | Fresh clone: install, seed, tests, typecheck | local, Dec 26 | pass |
-| Voice, with a scripted recogniser | local and live, Chrome, Dec 26 | speaking, drafts, errors, Hindi yes and reading aloud pass. Not tried with a real microphone |
+| Voice, with a scripted recogniser | local and live, Chrome, Dec 26 | speaking, drafts, errors, Hindi yes and reading aloud pass. The user also tried it with a real microphone |
 | Safety checks and SSE order tracking | live API, Dec 24 | all 9 pass; MCP Inspector lists the 13 tools |
 | Guest order from search to tracking | live site in Chrome, Dec 25 | pass; the cookie is httpOnly, secure and SameSite=Lax |
 | ₹2,280 order | live site, Dec 25 | no order before the second yes; cancelling works |
@@ -131,7 +147,7 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 | "something spicy under 300" after the deploy | live site, Dec 25 | search, add, preview, then asked before ordering, in 5.5 s |
 | Web-only install and build from a clean clone | local, Dec 25 | pass (this is what Vercel does) |
 
-**Not tested yet:** voice with a real microphone, the two daily chat limits live, a full order through Cursor or Claude Desktop.
+**Not tested yet:** all 40 requests and the held-out set on the latest version, the two daily chat limits live, Claude Desktop.
 
 **Useful to repeat:**
 - After changing `prompt.ts` or `policy.ts`: `npm test`, then `npm run evals -- --ids 1,5,6,9,34`, then the full eval if those look right.
@@ -164,7 +180,12 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - **Inputs are repaired, then strict** (`src/mcp/args.ts`): unknown arguments are errors, never ignored.
 - **In Genie, code decides consent** (`policy.ts`): `place_order` exists only after a preview in the last reply plus a clear yes; id and `high_value_ack` never come from the model; a cart change forces `preview_order`.
 - **Reply language and "you choose" requests are detected in code** (`language.ts`, `wantsSuggestion()`): `gpt-4.1-mini` answered Hinglish in English, and asked instead of suggesting, when only the prompt said so.
-- **A search for only a meal word is repeated with real dishes** (`searchByIdea()` in `agent.ts`), because the API ignores "dinner". It accepts only dishes whose own name matches, since "biryani" also matches a dessert shop called Biryani Express. It never replaces a dish the user named.
+- **A search for only a meal word is repeated with real dishes** (`searchByIdea()` in `tools.ts`), because the API ignores "dinner". It accepts only dishes whose own name matches, since "biryani" also matches a dessert shop called Biryani Express. It never replaces a dish the user named.
+- **Swaps are decided in code** (`swap.ts`): the menu is filtered to real replacements, and the old dish is removed only after the new one was accepted.
+- **Reorder and quick replies never order.** Reorder checks the menu before it touches the cart, then asks Genie for a preview. Quick replies are ordinary chat messages.
+- **After the ₹2,000 question no tool runs in that turn.** A new preview would replace the confirmation, and the second yes could never count.
+- **`named.ts` imports `apps/api/src/domain/search.ts` at runtime.** That file and its imports must stay free of packages, because Vercel installs only the web workspace.
+- **Held-out conversations are only for before/after figures.** Do not read or tune on them.
 - **Voice only produces chat messages.** Never open the microphone automatically or while Genie is speaking: it could hear its own "shall I order?".
 - **Inside `db.transaction`, use only `tx`.** Using `ctx.db` there hangs PGlite.
 - **`get_menu` works for any city** but reports `can_order: false`; `add_to_cart` refuses with `OUT_OF_CITY`.
@@ -178,6 +199,7 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - "make it two" with an empty cart → ask a clarifying question.
 
 ## Gotchas
+- `SIM_TIME_SCALE` is real seconds per simulated minute: a smaller number makes orders faster.
 - After a push, check that the change is live on Render: deploys did not show up right away on Dec 24 and 25. The free plan also sleeps after 15 minutes without traffic.
 - Port 8080 is sometimes taken by a local Apache server. Start the API with another `PORT` and set `API_URL` in `apps/web/.env` to match.
 - Azure allows 100K tokens a minute and one Genie turn uses 4K to 15K, so run evals with at most 2 in parallel.

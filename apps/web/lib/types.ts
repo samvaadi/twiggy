@@ -1,7 +1,10 @@
 /** Shapes the browser uses. They come from the API's own schemas, so a change there fails this app's type check. */
 import type { UIMessage } from "ai";
+import type { PreviewOutput } from "../../api/src/schemas";
 
-export type { CartOutput as Cart, ListOrdersOutput as Orders, OrderOutput as Order, PreviewOutput as Preview } from "../../api/src/schemas";
+export type { CartOutput as Cart, ListOrdersOutput as Orders, OrderOutput as Order } from "../../api/src/schemas";
+/** `not_included` is added by Genie: dishes the user named that this order does not have. */
+export type Preview = PreviewOutput & { not_included?: string[] };
 
 export interface Profile { diet: string; allergens: string[]; city: string; address: string; budget: number }
 export interface Me { user: { id: string; email: string; name: string; isEval: boolean }; profile: Profile }
