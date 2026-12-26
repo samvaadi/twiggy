@@ -56,6 +56,22 @@ const SUGGEST = /\b(suggest|recommend|surprise me|what (should|can|do|shall) (i|
 /** The user leaves the choice to Genie ("what should I eat now"), which is a reason to act and not to ask. */
 export const wantsSuggestion = (text: string): boolean => SUGGEST.test(plain(text));
 
+const LAST_TIME = /\b(same (order )?as (last|yesterday|before)|last time|(my|the) (last|previous) order|(repeat|reorder)( my| the)?( last| previous)? order|order again|pichli baar|pichhli baar|pichla order|pichhla order|kal wala|kal wali)\b|पिछली बार|पिछला (ऑर्डर|आर्डर)|कल वाल/u;
+const USUAL = /\b(usual|hamesha wal[aiey]|hamesha ki tarah|hamesha jaisa|roz wal[aiey]|(mera|meri|mere) (pasandida|pasandeeda))\b|\bmy fav(ou?rites?|s)?( (order|food|dish|meal|thing|one|again|please|now))*$|हमेशा (वाल|की तरह)|पसंदीदा/u;
+/** In the middle of a chat, "wahi wala" means the dish Genie has just shown, not an old order. */
+const SAME_ONE = /\b(wahi|wohi) (wal[aiey]|phir se|order|khana)\b|वही (वाल|फिर)/u;
+const NOT_THAT = /\b(not|don ?t|other than|except|instead of|different|besides|change|nahi|nahin|mat)\b|नहीं|मत/u;
+
+/** The user wants what they had before: their most common order, or the last one. */
+export function wantsUsual(text: string, chatStarted: boolean): "usual" | "last" | undefined {
+  const clean = plain(text);
+  if (NOT_THAT.test(clean)) return undefined;
+  if (LAST_TIME.test(clean) || (!chatStarted && SAME_ONE.test(clean))) return "last";
+  return USUAL.test(clean) ? "usual" : undefined;
+}
+
+const NEW_ONE = /\b(else|other|another|different|new|naya|nayi|alag|kuch aur|aur kuch)\b|कुछ और|नया|अलग/u;
+
 /** What the "Review order" buttons send. Handled in code, so the reply always comes from a fresh preview. */
 export const PREVIEW_REQUEST = "Show me the order preview";
 
@@ -93,6 +109,10 @@ export interface Turn {
   previewFirst: boolean;
   /** The user asked Genie to choose. */
   suggest: boolean;
+  /** They asked for something other than what they know, so a favourite is not a good suggestion. */
+  somethingNew?: boolean;
+  /** The user asked for what they had before. */
+  usual?: "usual" | "last";
   /** The meal the user named, if any. */
   meal?: Meal;
   /** Genie's last message was already a question, so it must act now. */
@@ -110,6 +130,8 @@ export function readTurn(messages: UIMessage[]): Turn {
     approved: yes ? pending : null,
     awaiting: pending && !yes ? pending : null,
     previewFirst: last?.role === "user" && (messageText(last) === PREVIEW_REQUEST || (!!pending && isQuestion(messageText(last)))),
+    usual: last?.role === "user" ? wantsUsual(messageText(last), !!lastReply) : undefined,
+    somethingNew: NEW_ONE.test(plain(messageText(last))),
     suggest: last?.role === "user" && wantsSuggestion(messageText(last)),
     meal: last?.role === "user" ? mealNamed(messageText(last)) : undefined,
     alreadyAsked: !pending && onlyLooked && /\?/.test(messageText(lastReply)),

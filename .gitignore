@@ -14,3 +14,5 @@ evals/results/
 next-env.d.ts
 *.tsbuildinfo
 .vercel
+# may hold a personal MCP token
+.cursor/

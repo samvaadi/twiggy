@@ -6,6 +6,7 @@ import { MockLanguageModelV4, simulateReadableStream } from "ai/test";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { makeTestApp } from "../../api/test/helpers";
 import { compact, runGenie } from "../lib/genie/agent";
+import { MEALS } from "../lib/genie/daytime";
 import { type Model, modelFromEnv, withFallback } from "../lib/genie/providers";
 import { messageText, toolRuns } from "../lib/genie/results";
 
@@ -130,6 +131,73 @@ it("previews again when the user asks something first, so the next yes counts", 
   expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).toContain("The cart right now");
   await reply([...chat, answer, said("haan kar do")], token, scripted(["place_order", { confirmation_id: "x" }], "Placed."));
   expect(await orderCount(token)).toBe(1);
+});
+
+describe("meals and favourites", () => {
+  type Found = { applied_filters: Record<string, unknown>; restaurants: Array<{ dishes: Array<{ name: string; total_with_delivery: number }> }> };
+  const search = async (text: string, args: Record<string, unknown>) => {
+    const model = scripted(["search_restaurants", args], "Here.");
+    return { found: toolRuns(await reply([said(text)], await newUser(), model))[0]!.data as unknown as Found, model };
+  };
+
+  it("searches for a real dinner dish when the model searches for the word", async () => {
+    const { found } = await search("a filling dinner", { query: "dinner under 300" });
+    const dish = String(found.applied_filters.query); // the first idea that is sold here within the limit
+    expect(MEALS.dinner.dishes).toContain(dish);
+    const dishes = found.restaurants.flatMap((r) => r.dishes);
+    expect(dishes.length).toBeGreaterThan(0);
+    for (const d of dishes) { expect(d.name.toLowerCase()).toContain(dish); expect(d.total_with_delivery).toBeLessThanOrEqual(300); }
+  });
+
+  it("moves on when the model thinks of a dish that is not sold, but never replaces one the user named", async () => {
+    const own = (await search("a dinner under 300", { query: "curry", max_total: 300 })).found;
+    expect(own.restaurants[0]!.dishes.length).toBeGreaterThan(0);
+    expect(own.applied_filters).toMatchObject({ max_total: 300 });
+    expect((await search("curry for dinner", { query: "curry" })).found.applied_filters.query).toBe("curry");
+  });
+
+  it("leaves a named dish, a cuisine and a light meal alone", async () => {
+    expect((await search("dosa for dinner", { query: "dosa" })).found.applied_filters.query).toBe("dosa");
+    expect((await search("a light lunch", { query: "lunch" })).found.applied_filters.query).toBeUndefined();
+    expect((await search("something spicy", { query: "spicy" })).found.applied_filters.query).toBeUndefined();
+  });
+
+  it("must search for a suggestion, so an old order cannot be the answer", async () => {
+    const { model } = await search("what should I eat now", {});
+    expect(model.doStreamCalls[0]!.toolChoice).toEqual({ type: "tool", toolName: "search_restaurants" });
+  });
+
+  async function withOrder(token: string) {
+    const chat = await untilPreview(token);
+    await reply([...chat, said("yes")], token, scripted(["place_order", {}], "Placed."));
+    return (await api<{ orders: Array<{ items: Array<{ dish_id: string; name: string }> }> }>("/api/orders", token)).orders[0]!.items[0]!;
+  }
+
+  it("adds the usual and previews it, but orders only after a yes", async () => {
+    const token = await newUser();
+    const dish = await withOrder(token);
+    const model = scripted(["add_to_cart", { dish_id: dish.dish_id }], ["preview_order", {}], ["place_order", { confirmation_id: "x" }], "Shall I order?");
+    await reply([said("order my usual")], token, model);
+    expect(model.doStreamCalls[0]!.toolChoice).toEqual({ type: "tool", toolName: "add_to_cart" });
+    expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).toContain(dish.dish_id);
+    expect(await orderCount(token)).toBe(1);
+  });
+
+  it("does not let the usual past a new allergy", async () => {
+    const token = await newUser();
+    const dish = await withOrder(token);
+    const word = dish.name.split(" ")[0]!.toLowerCase();
+    await fetch(`${url}/api/me/profile`, { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ diet: "veg", allergens: [word], city: "Pune", budget: 500 }) });
+    const answer = await reply([said("order my usual")], token, scripted(["add_to_cart", { dish_id: dish.dish_id }], "It is not safe for you."));
+    expect(toolRuns(answer)[0]!.error?.code).toBe("ALLERGEN_VIOLATION");
+  });
+
+  it("says when there are no past orders", async () => {
+    const model = scripted("You have no past orders.");
+    await reply([said("same as last time")], await newUser(), model);
+    expect(model.doStreamCalls[0]!.toolChoice).toEqual({ type: "auto" });
+    expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).toContain("they have no past orders");
+  });
 });
 
 it("rejects a bad token before calling the LLM", async () => {

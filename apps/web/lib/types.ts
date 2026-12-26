@@ -1,7 +1,7 @@
 /** Shapes the browser uses. They come from the API's own schemas, so a change there fails this app's type check. */
 import type { UIMessage } from "ai";
 
-export type { CartOutput as Cart, OrderOutput as Order, PreviewOutput as Preview } from "../../api/src/schemas";
+export type { CartOutput as Cart, ListOrdersOutput as Orders, OrderOutput as Order, PreviewOutput as Preview } from "../../api/src/schemas";
 
 export interface Profile { diet: string; allergens: string[]; city: string; address: string; budget: number }
 export interface Me { user: { id: string; email: string; name: string; isEval: boolean }; profile: Profile }

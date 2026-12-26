@@ -55,6 +55,10 @@ The agent (`apps/web/lib/genie`) connects to `/mcp` with the user's token, like 
 
 **Time of day.** `daytime.ts` maps Indian time to a meal and the dishes that suit it. A meal the user names wins over the clock (`mealNamed()`), and the time alone is never a reason to order. `wantsSuggestion()` detects requests such as "what should I eat now", and then Genie must act instead of asking.
 
+The API's search ignores words such as "dinner", so a search for only that returned the best-rated dish of any kind (idli, once). `searchByIdea()` in `agent.ts` then searches for dishes that suit the meal and returns the first one that is sold, with the user's limits kept. A dish the user named is never replaced.
+
+**Favourites.** `favourites.ts` works out the usual order, the last order and a favourite for each meal from the user's last 20 orders, without cancelled ones. They are loaded only when the user asks for their usual or for a suggestion. A favourite is added through `add_to_cart` like any other dish, so a new allergy or a closed restaurant still blocks it, and it still needs a preview and a yes.
+
 **Voice.** `useVoice.ts` wraps the browser's Web Speech API. Heard words become an ordinary chat message, so voice adds no new path to an order. Speech stops before the microphone opens, so Genie cannot hear its own "shall I order?". If recognition breaks off halfway, or the user had already typed something, the words go into the message box and are not sent. Spoken questions have no question mark, so `isQuestion()` also recognises question words.
 
 **Live state.** Each turn starts with the current profile and cart, because the user can also edit the cart in the side panel.

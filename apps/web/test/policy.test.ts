@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import { isQuestion, isYes, owesPreview, pendingPreview, PREVIEW_REQUEST, readTurn, wantsSuggestion } from "../lib/genie/policy";
+import { isQuestion, isYes, owesPreview, pendingPreview, PREVIEW_REQUEST, readTurn, wantsSuggestion, wantsUsual } from "../lib/genie/policy";
 
 let n = 0;
 const user = (text: string): UIMessage => ({ id: `m${++n}`, role: "user", parts: [{ type: "text", text }] });
@@ -38,6 +38,16 @@ describe("isYes", () => {
 describe("isQuestion", () => {
   it.each(["how long?", "how long will it take", "what is in it", "is it spicy", "kitna time lagega", "isme peanut hai kya", "kab tak aayega", "कितना टाइम लगेगा", "इसमें क्या है"])("accepts %j", (t) => expect(isQuestion(t)).toBe(true));
   it.each(["yes", "make it two", "haan kar do", "something less spicy", "nahi, kya bakwas hai", "no, whatever", "ek aur", "हाँ कर दो"])("rejects %j", (t) => expect(isQuestion(t)).toBe(false));
+});
+
+describe("wantsUsual", () => {
+  it.each([["order my usual", "usual"], ["My usual please", "usual"], ["my favourite", "usual"], ["order my favorite food please", "usual"], ["hamesha wala mangwa do", "usual"], ["हमेशा वाला ऑर्डर कर दो", "usual"],
+    ["same as last time", "last"], ["repeat my last order", "last"], ["pichli baar wala", "last"], ["पिछली बार वाला", "last"], ["wahi wala", "last"]])("%j means %s", (t, kind) => expect(wantsUsual(t, false)).toBe(kind));
+  it.each(["not my usual", "something different from last time", "don't repeat my last order", "my favourite is dosa", "an unusual dish", "the last one", "masala dosa", "make it two"])("rejects %j", (t) => expect(wantsUsual(t, false)).toBeUndefined());
+  it("reads \"wahi wala\" as the dish just shown once a chat has started", () => {
+    expect(wantsUsual("wahi wala", true)).toBeUndefined();
+    expect(readTurn([user("dosa"), genie("₹240. Order?", preview()), user("wahi wala")]).usual).toBeUndefined();
+  });
 });
 
 describe("wantsSuggestion", () => {

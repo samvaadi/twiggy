@@ -70,4 +70,6 @@ Found in the same work, by manual runs with `gpt-4.1-mini`:
 | Hinglish and Hindi requests were often answered in English | `language.ts` picks the reply language in code and the prompt states it |
 | "Ek aur kar do" (one more) added two portions | The prompt says to add 1. Correct on the one retry. |
 
-Still weak: "a filling dinner please" in the morning can still return idli.
+"A filling dinner please" could still return idli, because the API's search ignores the word "dinner".
+
+**Fixed on 26 Dec:** Genie's code repeats such a search with dishes that suit the meal. The first version accepted any restaurant that matched, so "biryani" found the dessert shop *Biryani Express 31*, and a dish nobody sells ("thali") still fell back to idli. Now the dish's own name must match, and the next idea is tried when one is not sold.

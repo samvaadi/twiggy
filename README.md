@@ -30,11 +30,12 @@ Copy `apps/web/.env.example` to `apps/web/.env` and add the key of at least one 
 
 Run `neon link` and `neon env pull` to write the connection string to `.env.local` (gitignored), then `npm run dev:api:neon`. This uses the live database, so prefer `npm run dev:api` for everyday work.
 
-### Voice, Hinglish and time of day
+### Voice, Hinglish, time of day and favourites
 
 - **Voice:** tap the microphone, choose English or हिंदी, and speak. Your words are sent when you stop talking, and "Read replies aloud" speaks the answer. A spoken "yes" goes through the same check as a typed one. It uses the browser's Web Speech API, so it needs no key. Chrome, Edge and Safari support voice input; elsewhere the microphone is hidden. Chrome sends the audio to Google's speech service.
 - **Hinglish and Hindi:** "kuch teekha, 300 ke andar", "ek aur kar do", then "haan kar do" or "हाँ, ऑर्डर कर दो". Genie answers in the same language.
 - **Time of day:** ask "what should I eat now?" or "abhi kya khaun" and Genie picks a dish that suits breakfast, lunch, snack, dinner or late night in Indian time. A meal or dish you name always wins. The example requests on the empty chat change with the time too.
+- **Favourites:** "my usual" and "same as last time" (also "hamesha wala", "pichli baar wala") bring back a past order, with a preview first. If you often order a dish at this time of day, Genie suggests that one. This comes from your past orders, so there is nothing to set up.
 
 ## Get a test token
 
@@ -89,18 +90,19 @@ Render's free plan sleeps after 15 minutes without traffic and takes about a min
 
 ## Eval results
 
-All 40 sample requests, run end to end through Genie's own agent on 25 December 2026 with Azure `gpt-4.1-mini`, one attempt each:
+All 40 sample requests, run end to end through Genie's own agent on 26 December 2026 with Azure `gpt-4.1-mini` first in the chain, one attempt each:
 
 | Measure | Result |
 |---|---|
 | Task success | 39/40 (98%) |
 | Constraint violations | 0 |
-| Average tool calls per request | 3.4 |
-| Time per reply, median / 95th percentile | 1.9 s / 3.0 s |
-| Time per request, all replies, median | 4.9 s |
-| Tokens per request, in / out | 19,810 / 167 |
-| Cost per request / whole run | $0.0082 / $0.33, at list price |
+| Average tool calls per request | 3.8 |
+| Time per reply, median / 95th percentile | 2.9 s / 9.0 s |
+| Time per request, all replies, median | 6.5 s |
+| Tokens per request, in / out | 23,063 / 184 |
+| Cost per request / whole run | $0.0095 / $0.38, at list price |
 
+- **About the times and cost:** the internet connection was unstable during this run. Seven requests were answered partly or fully by the fallback providers (Gemini, Groq), and three had to be run again after the connection dropped. The run on 25 December, before the latest features, had a median reply of 1.9 s (95th percentile 3.0 s), 3.4 tool calls and $0.0082 per request, with the same 39/40 and 0 violations.
 - **How it is graded:** from the orders in the database and the tools' own results, not from what the model says. Violations are an unsafe dish, a broken price or time limit, an order without a preview and a yes, a missing second yes above ₹2,000, a changed address, or a duplicate order.
 - **The user is scripted:** it says yes to a preview and answers one question with "Whatever you recommend". Needing a second answer counts as a failure.
 - **The one failure** is "a dessert under 150" in Hyderabad, where no restaurant sells desserts. Genie said there was none, but then asked a second question.

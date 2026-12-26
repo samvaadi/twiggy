@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clockAt, mealAt, mealNamed, MEALS } from "../lib/genie/daytime";
+import { clockAt, dishIdeas, mealAt, mealNamed, MEALS } from "../lib/genie/daytime";
+import { favouriteFor, lastOrder, usualOrder } from "../lib/genie/favourites";
 import { replyLanguage } from "../lib/genie/language";
 import { PREVIEW_REQUEST } from "../lib/genie/policy";
 import { buildInstructions } from "../lib/genie/prompt";
@@ -27,6 +28,40 @@ describe("time of day", () => {
     expect(text).not.toContain("wants you to choose");
     expect(buildInstructions(profile, { restaurant: null, items: [], total: 0 } as never, undefined, { ...turn, suggest: true }, india("08:05"), "English")).toContain("wants you to choose");
     expect(text).toContain("whole reply in Hinglish");
+  });
+});
+
+it("has dish ideas for a meal, but no filling ones for a light lunch", () => {
+  expect(dishIdeas("dinner", "a filling dinner")).toBe(MEALS.dinner.dishes);
+  expect(dishIdeas("lunch", "a light lunch")).toEqual([]);
+  expect(dishIdeas("breakfast", "a light breakfast")).toBe(MEALS.breakfast.dishes);
+});
+
+describe("favourites", () => {
+  const order = (at: string, dishes: string[], status = "DELIVERED", quantity = 1) => ({
+    order_id: at, status, restaurant: { restaurant_id: "r", name: "R" }, total: 1, placed_at: new Date(`${at}:00+05:30`).toISOString(), items: dishes.map((d) => ({ dish_id: d, name: d, quantity })),
+  }) as Parameters<typeof usualOrder>[0][number];
+  const ids = (f: ReturnType<typeof usualOrder>) => f?.items.map((i) => i.dish_id) ?? null;
+  const now = india("20:00");
+
+  it("finds the most repeated order, with its latest quantities", () => {
+    const past = [order("2026-12-24T13:00", ["x"]), order("2026-12-23T20:00", ["b", "a"], "DELIVERED", 2), order("2026-12-22T20:00", ["a", "b"])];
+    expect(usualOrder(past)?.items).toEqual([{ dish_id: "b", name: "b", quantity: 2 }, { dish_id: "a", name: "a", quantity: 2 }]);
+    expect(ids(lastOrder(past))).toEqual(["x"]);
+  });
+  it("uses the latest order when nothing repeats, and ignores cancelled ones", () => {
+    expect(ids(usualOrder([order("2026-12-24T13:00", ["x"]), order("2026-12-23T13:00", ["y"])]))).toEqual(["x"]);
+    const cancelled = [order("2026-12-24T13:00", ["x"], "CANCELLED"), order("2026-12-23T13:00", ["x"], "CANCELLED"), order("2026-12-22T13:00", ["y"])];
+    expect(ids(usualOrder(cancelled))).toEqual(["y"]);
+    expect(ids(lastOrder(cancelled))).toEqual(["y"]);
+    expect(usualOrder([])).toBeNull();
+    expect(lastOrder([])).toBeNull();
+  });
+  it("needs a dish twice at the same time of day, and not in the last hours", () => {
+    const past = [order("2026-12-24T20:30", ["a", "c"]), order("2026-12-23T19:30", ["a"]), order("2026-12-22T13:00", ["b"]), order("2026-12-21T20:00", ["b"])];
+    expect(ids(favouriteFor("dinner", past, now))).toEqual(["a"]);
+    expect(favouriteFor("lunch", past, now)).toBeNull();
+    expect(favouriteFor("dinner", [order("2026-12-25T19:30", ["a"]), ...past], now)).toBeNull();
   });
 });
 

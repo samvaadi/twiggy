@@ -4,8 +4,9 @@ import { DefaultChatTransport } from "ai";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call } from "@/lib/client";
 import { mealAt, MEALS } from "@/lib/genie/daytime";
+import { usualOrder } from "@/lib/genie/favourites";
 import { messageText, toolRuns } from "@/lib/genie/results";
-import type { Cart, GenieMessage, Me } from "@/lib/types";
+import type { Cart, GenieMessage, Me, Orders } from "@/lib/types";
 import { useVoice } from "@/lib/useVoice";
 import { CartPanel } from "./CartPanel";
 import { Message } from "./Message";
@@ -25,6 +26,7 @@ function errorText(e: Error): string {
 export function Chat({ me, initial, onSettled }: { me: Me; initial: GenieMessage[]; onSettled: (m: GenieMessage[]) => void }) {
   const [input, setInput] = useState("");
   const [meal] = useState(() => MEALS[mealAt(new Date())]);
+  const [usual, setUsual] = useState("");
   const [cart, setCart] = useState<Cart | null>(null);
   const [cartError, setCartError] = useState("");
   const transport = useMemo(() => new DefaultChatTransport<GenieMessage>({ api: "/api/chat" }), []);
@@ -48,6 +50,11 @@ export function Chat({ me, initial, onSettled }: { me: Me; initial: GenieMessage
   // The panel reloads as soon as a tool changes the cart, while Genie is still typing, and again when the reply ends.
   const cartChanges = messages.flatMap(toolRuns).filter((r) => CART_TOOLS.has(r.name) && r.state === "ok").length;
   useEffect(() => { void changeCart(); }, [cartChanges, busy, changeCart]);
+
+  // A shortcut only: without it the chat works the same, so an error is ignored.
+  useEffect(() => {
+    if (!messages.length) call<Orders>("/api/twiggy/orders?limit=20").then((r) => setUsual(usualOrder(r.orders)?.restaurant.name ?? ""), () => {});
+  }, []);
 
   const settled = useRef(onSettled);
   settled.current = onSettled;
@@ -88,7 +95,7 @@ export function Chat({ me, initial, onSettled }: { me: Me; initial: GenieMessage
             <div className="empty">
               <h1>Hungry, {me.user.isEval ? "friend" : me.user.name.split(" ")[0]}?</h1>
               <p>{meal.greeting} Tell Genie a dish, a mood or a budget. Your diet and allergies are always applied.</p>
-              <div className="chips">{meal.starters.map((s) => <button key={s} type="button" className="chip" onClick={() => send(s)}>{s}</button>)}</div>
+              <div className="chips">{usual && <button type="button" className="chip" onClick={() => send("Order my usual")}>My usual from {usual}</button>}{meal.starters.map((s) => <button key={s} type="button" className="chip" onClick={() => send(s)}>{s}</button>)}</div>
             </div>
           )}
           {messages.map((m, i) => (

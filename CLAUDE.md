@@ -64,7 +64,7 @@ Twiggy/                      own git repo (NOT the home-folder repo at C:\Users\
 ├─ neon.ts                   Neon tooling config only
 ├─ render.yaml               Render blueprint
 └─ apps/web/                 Genie, Next.js 16 (App Router), deploys to Vercel with root directory apps/web
-   ├─ lib/genie/             the agent, no Next.js imports so evals can use it: agent.ts (runGenie), policy.ts (yes, question and suggestion detection, place_order gate), language.ts (reply language), daytime.ts (meal by Indian time), prompt.ts, providers.ts (LLM fallback), results.ts
+   ├─ lib/genie/             the agent, no Next.js imports so evals can use it: agent.ts (runGenie), policy.ts (yes, question and suggestion detection, place_order gate), language.ts (reply language), daytime.ts (meal by Indian time), favourites.ts (usual, last and per-meal favourites from past orders), prompt.ts, providers.ts (LLM fallback), results.ts
    ├─ lib/useVoice.ts, speech.ts   Web Speech API: microphone, reading replies aloud
    ├─ lib/session.ts         httpOnly cookie that holds the API token
    ├─ app/api/               chat (streaming agent), twiggy/[...path] (proxy to the API, SSE included), auth/[action] (login, signup, guest, logout)
@@ -79,7 +79,7 @@ npm run seed        # load the dataset (safe to rerun)
 npm run dev:api     # http://localhost:8080
 npm run dev:api:neon   # same, but on the live Neon database (.env.local)
 npm run dev:web     # http://localhost:3000, needs apps/web/.env
-npm test            # 158 API tests + 166 web tests
+npm test            # 158 API tests + 197 web tests
 npm run typecheck
 npm run evals       # all 40 intents, about 10 minutes; --ids 1,5 or --resume
 npm run compare-models -- gemini:<model> groq:<model>   # needs evals/.env and a running API
@@ -109,15 +109,15 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - Vercel installs only the web workspace, so `apps/web/tsconfig.json` leaves out `test/`; `tsconfig.test.json` checks everything.
 - **LLM fallback:** if a provider sends nothing for 10 s or fails, `providers.ts` switches to the next one and skips the failed one for 60 s.
 - **Chat limits:** `POST /api/me/chat-turn` (15 a minute, 200 a day per user, 2,000 a day overall). Counts are in memory and reset on a restart. If the check itself fails, Genie still replies.
-- **Deployed:** Vercel runs `602f2d9` (Dec 26), checked on the live site. The API code has not changed since `9c425ca`. The user has set up an Azure budget alert; it only sends emails and does not stop spending.
-- **Bonus features (Dec 26):** Hinglish and Hindi, voice, time-of-day suggestions. Group order and "your usual" were left out for now.
+- **Deployed:** Vercel deploys every push to `main`; checked on the live site on Dec 26. The API code has not changed since `9c425ca`. The user has set up an Azure budget alert; it only sends emails and does not stop spending.
+- **Bonus features (Dec 26):** Hinglish and Hindi, voice, time-of-day suggestions. Favourites ("my usual") and better meal suggestions followed the same day. Group order is left out (user decision).
 - **Open:** voice with a real microphone, and an order through Cursor or Claude Desktop. The list is in `handoff.md`.
 
 ## Tests done and results
 | Check | Where | Result |
 |---|---|---|
-| `npm test`, typecheck, `next build` | local, Dec 26 | 158 API + 166 web tests pass |
-| Full eval, 40 intents, `gpt-4.1-mini` | local API, Dec 25 | 39/40, 0 violations, 3.4 tool calls on average, replies 1.9 s median and 3.0 s p95, $0.0082 per intent, $0.33 in total. This run includes the bonus features. Only #34 fails: the dataset has no desserts in Hyderabad |
+| `npm test`, typecheck, `next build` | local, Dec 26 | 158 API + 197 web tests pass |
+| Full eval, 40 intents, with favourites and meal suggestions | local API, Dec 26 | 39/40, 0 violations, 3.8 tool calls on average, replies 2.9 s median and 9.0 s p95, $0.0095 per intent. The network was unstable: 7 intents used a fallback LLM, and #27-29 were run again with `--resume`. On Dec 25: 1.9 s, 3.0 s, 3.4 calls, $0.0082. Only #34 fails: the dataset has no desserts in Hyderabad |
 | Ask or act on the first message, 13 distinct intents | local, real LLM | 13/13 after prompt fixes, one attempt each |
 | Hidden-test rehearsal: 7 allergens, diets, budget and ₹2,000, confirmation ids, closed and far restaurants, all 8 injected restaurants | live `/mcp`, Dec 26 | all refused as expected, no unwanted order |
 | Hinglish request, Hindi yes, "what should I eat now" | live site in Chrome, Dec 26 | pass |
@@ -131,7 +131,7 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 | "something spicy under 300" after the deploy | live site, Dec 25 | search, add, preview, then asked before ordering, in 5.5 s |
 | Web-only install and build from a clean clone | local, Dec 25 | pass (this is what Vercel does) |
 
-**Not tested yet:** voice with a real microphone, the two daily chat limits live, a full order through Cursor or Claude Desktop, "your usual" with a user who has past orders.
+**Not tested yet:** voice with a real microphone, the two daily chat limits live, a full order through Cursor or Claude Desktop.
 
 **Useful to repeat:**
 - After changing `prompt.ts` or `policy.ts`: `npm test`, then `npm run evals -- --ids 1,5,6,9,34`, then the full eval if those look right.
@@ -164,6 +164,7 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - **Inputs are repaired, then strict** (`src/mcp/args.ts`): unknown arguments are errors, never ignored.
 - **In Genie, code decides consent** (`policy.ts`): `place_order` exists only after a preview in the last reply plus a clear yes; id and `high_value_ack` never come from the model; a cart change forces `preview_order`.
 - **Reply language and "you choose" requests are detected in code** (`language.ts`, `wantsSuggestion()`): `gpt-4.1-mini` answered Hinglish in English, and asked instead of suggesting, when only the prompt said so.
+- **A search for only a meal word is repeated with real dishes** (`searchByIdea()` in `agent.ts`), because the API ignores "dinner". It accepts only dishes whose own name matches, since "biryani" also matches a dessert shop called Biryani Express. It never replaces a dish the user named.
 - **Voice only produces chat messages.** Never open the microphone automatically or while Genie is speaking: it could hear its own "shall I order?".
 - **Inside `db.transaction`, use only `tx`.** Using `ctx.db` there hangs PGlite.
 - **`get_menu` works for any city** but reports `can_order: false`; `add_to_cart` refuses with `OUT_OF_CITY`.

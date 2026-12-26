@@ -4,12 +4,14 @@
  */
 import { createMCPClient, type ListToolsResult, type MCPClient } from "@ai-sdk/mcp";
 import { convertToModelMessages, isStepCount, streamText, type ToolSet, type UIMessage } from "ai";
-import type { CartOutput } from "../../../api/src/schemas";
+import type { CartOutput, ListOrdersOutput, SearchOutput } from "../../../api/src/schemas";
+import { dishIdeas, mealAt } from "./daytime";
+import { favouriteFor, lastOrder, usualOrder } from "./favourites";
 import { replyLanguage } from "./language";
 import { owesPreview, type Pending, readTurn } from "./policy";
 import { buildInstructions, type Profile } from "./prompt";
 import type { Model } from "./providers";
-import { readOutput, type ToolOutput } from "./results";
+import { messageText, readOutput, type ToolOutput } from "./results";
 
 const MAX_STEPS = 12;
 const MAX_MESSAGES = 40;
@@ -48,17 +50,54 @@ async function get<T>(apiUrl: string, path: string, token: string): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+/** Keeps only dishes with the idea in their own name. The API also matches restaurants, and "Biryani Express" may sell desserts. */
+function dishesNamed(idea: string, found: SearchOutput | undefined): SearchOutput["restaurants"] {
+  const words = idea.toLowerCase().split(" ");
+  return (found?.restaurants ?? []).map((r) => ({ ...r, dishes: r.dishes.filter((d) => words.every((w) => d.name.toLowerCase().includes(w))) })).filter((r) => r.dishes.length);
+}
+
+/**
+ * When the user named only a meal, the model searches for that word ("dinner") or for a dish it thought of ("thali"),
+ * which may not be sold here. This then searches for our own ideas and returns the first one that is. All other filters
+ * stay. A dish the user named themselves is never replaced, and the result says what was searched for.
+ */
+async function searchByIdea(first: ToolOutput, args: unknown, ideas: string[], userText: string, search: (args: unknown) => Promise<ToolOutput>): Promise<ToolOutput> {
+  const found = readOutput(first).data as SearchOutput | undefined;
+  if (!found || found.applied_filters.cuisine) return first;
+  const query = String(found.applied_filters.query ?? "");
+  if (query) {
+    const words = query.split(" ");
+    const ownIdea = words.every((w) => ideas.some((i) => i.includes(w)) && !userText.toLowerCase().includes(w));
+    if (!ownIdea || words.some((w) => dishesNamed(w, found).length)) return first;
+  }
+  // The new query replaces the model's words but keeps the limits it wrote there, which come back as filters.
+  const { query: _, ...limits } = args as { query?: string };
+  const { max_total, max_eta_minutes, spice_min, spice_max, veg_only, exclude_allergens, jain_only } = found.applied_filters;
+  const kept = Object.fromEntries(Object.entries({ max_total, max_eta_minutes, spice_min, spice_max, veg_only, exclude_allergens }).filter(([, v]) => v !== undefined));
+  const results = await Promise.all(ideas.map((idea) => search({ ...limits, ...kept, query: jain_only ? `jain ${idea}` : idea })));
+  for (const [i, r] of results.entries()) {
+    const data = readOutput(r).data as SearchOutput | undefined;
+    const restaurants = dishesNamed(ideas[i]!, data);
+    if (!restaurants.length) continue;
+    const message = `${query ? `No ${query} here, so searched` : "Searched"} for ${ideas[i]}: ${restaurants.length} restaurant(s) have it.`;
+    return { ...r, content: [{ type: "text", text: JSON.stringify({ ...data, message, restaurants, total_restaurants: restaurants.length }) }] };
+  }
+  return first;
+}
+
 /**
  * Times every call, and gives place_order the confirmation the user agreed to. The model's own
  * arguments for it are ignored, so it can neither mistype the id nor acknowledge a large total for the user.
  */
-function wrapTools(tools: ToolSet, approved: Pending | null): ToolSet {
+function wrapTools(tools: ToolSet, approved: Pending | null, ideas: string[], userText: string): ToolSet {
   return Object.fromEntries(Object.entries(tools).filter(([name]) => name !== "place_order" || approved).map(([name, tool]) => [name, {
     ...tool,
     execute: async (args: unknown, options: Parameters<NonNullable<typeof tool.execute>>[1]) => {
       const started = performance.now();
       const input = name === "place_order" ? { confirmation_id: approved!.confirmationId, ...(approved!.highValue && { high_value_ack: true }) } : args;
-      const r = await tool.execute!(input as never, options) as ToolOutput;
+      const run = async (a: unknown) => await tool.execute!(a as never, options) as ToolOutput;
+      let r = await run(input);
+      if (name === "search_restaurants" && ideas.length) r = await searchByIdea(r, input, ideas, userText, run);
       return { content: r.content, ...(r.isError && { isError: true }), ms: Math.round(performance.now() - started) };
     },
   }])) as ToolSet;
@@ -100,21 +139,28 @@ export function compact(messages: UIMessage[]): UIMessage[] {
 export async function runGenie({ messages, token, apiUrl, model, abortSignal, now = new Date() }: GenieOptions) {
   // These reject a bad token before anything is spent on an LLM. The cart is read every turn because the user can
   // also change it in the cart panel, which the chat history does not show.
-  const [{ profile }, cart, mcp] = await Promise.all([
+  const turn = readTurn(messages);
+  const userText = messageText(messages.at(-1));
+  const meal = turn.meal ?? mealAt(now);
+  const [{ profile }, cart, past, mcp] = await Promise.all([
     get<{ profile: Profile }>(apiUrl, "/api/me", token), get<CartOutput>(apiUrl, "/api/cart", token),
+    turn.usual || turn.suggest ? get<ListOrdersOutput>(apiUrl, "/api/orders?limit=20", token) : null,
     connect(apiUrl, token).catch((e: unknown) => e as Error),
   ]);
   if (mcp instanceof Error) throw new ApiError(`Could not load Twiggy's tools: ${mcp.message}`, 502);
   const { client, init, tools: definitions } = mcp;
   const close = () => { client.close().catch(() => {}); };
 
-  const turn = readTurn(messages);
-  const tools = wrapTools(client.toolsFromDefinitions(definitions) as ToolSet, turn.approved);
+  const orders = past?.orders ?? [];
+  const favourite = turn.usual === "last" ? lastOrder(orders) : turn.usual ? usualOrder(orders)
+    : turn.suggest && !turn.somethingNew ? favouriteFor(meal, orders, now) : null;
+  const ideas = turn.meal || turn.suggest ? dishIdeas(meal, userText) : [];
+  const tools = wrapTools(client.toolsFromDefinitions(definitions) as ToolSet, turn.approved, ideas, userText);
   const withoutPlacing = Object.keys(tools).filter((t) => t !== "place_order");
   try {
     return streamText({
       model, tools, abortSignal,
-      instructions: buildInstructions(profile, cart, init.instructions, turn, now, replyLanguage(messages)),
+      instructions: buildInstructions(profile, cart, init.instructions, turn, now, replyLanguage(messages), favourite),
       messages: await convertToModelMessages(compact(messages), { tools, ignoreIncompleteToolCalls: true }),
       temperature: 0,
       maxRetries: 1,
@@ -127,6 +173,11 @@ export async function runGenie({ messages, token, apiUrl, model, abortSignal, no
         // the user is asking about before agreeing, because a yes only counts for the preview in the last reply.
         const runs = steps.flatMap((s) => s.toolResults.map((r) => ({ name: r.toolName, ...readOutput(r.output) })));
         const mustPreview = owesPreview(runs) || (stepNumber === 0 && turn.previewFirst);
+        if (stepNumber === 0 && !mustPreview) {
+          // Otherwise the model may answer from the chat ("eat the dosa you ordered") or forget what the usual is.
+          if (favourite && !cart.items.length) return { activeTools: withoutPlacing, toolChoice: { type: "tool", toolName: "add_to_cart" } };
+          if (turn.suggest && !turn.usual && !favourite) return { activeTools: withoutPlacing, toolChoice: { type: "tool", toolName: "search_restaurants" } };
+        }
         return { activeTools: withoutPlacing, toolChoice: mustPreview ? { type: "tool", toolName: "preview_order" } : "auto" };
       },
       onEnd: close, onAbort: close,

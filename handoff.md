@@ -13,8 +13,7 @@ https://web-sand-two-31xgnrix73.vercel.app. All mandatory pieces and three bonus
 - [ ] Optional: a short demo video.
 
 ### 2. Left out for now
-- [ ] **Group order through a shared link** (user decision, Dec 25).
-- [ ] **G2 "your usual"** (good to have, not a bonus): the prompt calls `list_orders`. Not confirmed live with a user who has past orders.
+- [ ] **Group order through a shared link** (user decision, Dec 26).
 
 ### 3. Done on Dec 26
 - [x] Hidden-test rehearsal on the live `/mcp`: every trap refused. The list of checks is in CLAUDE.md.
@@ -22,12 +21,12 @@ https://web-sand-two-31xgnrix73.vercel.app. All mandatory pieces and three bonus
 - [x] Email sign-up, MCP token creation and revoking on the live site.
 - [x] Walkthrough answers in ARCHITECTURE.md ("Three design questions").
 - [x] Fresh clone of the public repo: install, seed, tests and typecheck pass.
+- [x] Favourites ("my usual", "same as last time") and meal suggestions that match dishes on sale.
 - [x] Secret scan before the push.
 
 ### 5. Known issues (optional fixes)
 - [ ] **#34, "a dessert under 150" in Hyderabad:** Genie should offer only what a search has returned.
 - [ ] **"Swap the paneer for something less spicy"** can pick another size of the same dish.
-- [ ] **Right after an order,** "what should I eat now" can answer "the dish you just ordered" instead of suggesting something. In a new chat it suggests.
 - [ ] **Slow replies:** two live replies took over 20 s on Dec 25; the next nine took 1.4 to 4 s. Cause unknown. Look in Vercel → Logs for lines containing `LLM`, around 8:15 to 8:20 pm.
 - [ ] **Chat limits are kept in memory**, so they reset when Render restarts, redeploys or sleeps. The uptime monitor prevents the sleep resets.
 

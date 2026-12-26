@@ -9,7 +9,7 @@ export type ReplyLanguage = "Hindi" | "Hinglish" | "English";
 const HINGLISH = new Set(("kuch kuchh kucch chahiye chaiye hai hain ke ka ki ko se mein aur nahi nahin mat haan haa ji bhai yaar kar karo kardo karna karke dena dijiye chalega bilkul "
   + "teekha tikha teekhi meetha mitha meethi halka halki chatpata garam sasta accha acha achha thoda thodi zyada jyada kam bina andar upar "
   + "kya kitna kitne kitni kab kahan kaun kaunsa kyun abhi aaj raat shaam subah nashta nashte khana khaun khaana khilao bhook bhookh lagi mujhe mera mere hum humein "
-  + "ek teen chaar logon liye wala wali wale badal hatao hata dikhao batao mangwao mangwa theek thik sahi isko isme iska rehne").split(" "));
+  + "ek teen chaar logon liye wala wali wale badal hatao hata dikhao batao wahi pichli pichla hamesha pasandida phir mangwao mangwa theek thik sahi isko isme iska rehne").split(" "));
 const REFUSAL = /^no\b[,.! ]*(thanks|thank you|don't order this|dont order this)?[.!]*$/i;
 
 /** Bare answers, and what the buttons send, say nothing about the language the user speaks. */
