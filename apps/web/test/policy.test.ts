@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import { isYes, owesPreview, pendingPreview, PREVIEW_REQUEST, readTurn } from "../lib/genie/policy";
+import { isQuestion, isYes, owesPreview, pendingPreview, PREVIEW_REQUEST, readTurn, wantsSuggestion } from "../lib/genie/policy";
 
 let n = 0;
 const user = (text: string): UIMessage => ({ id: `m${++n}`, role: "user", parts: [{ type: "text", text }] });
@@ -20,15 +20,36 @@ const HIGH: Call = ["place_order", { code: "HIGH_VALUE_CONFIRMATION_REQUIRED", m
 
 describe("isYes", () => {
   it.each(["yes", "Yes!", "YES please", "ok", "ok go ahead", "place it", "confirm", "sure, go ahead", "haan", "haan ji", "theek hai", "haan kar do", "yes, place the order",
-    "looks good, place the order", "हाँ", "जी हां", "👍", "yep thanks", "order it", "yes, order now please"])("accepts %j", (t) => expect(isYes(t)).toBe(true));
+    "looks good, place the order", "हाँ", "जी हां", "👍", "yep thanks", "order it", "yes, order now please",
+    "haan bhai order kar do", "ji, mangwa do", "bhej do", "sahi hai", "bilkul, abhi mangwa lo", "yes please order kar dijiye",
+    "हाँ, ऑर्डर कर दो", "ठीक है", "हां जी", "कर दीजिए", "यस", "ओके", "कन्फर्म कर दो", "जी हाँ प्लीज़", "मंगवा दो"])("accepts %j", (t) => expect(isYes(t)).toBe(true));
 
   it.each(["", "no", "nope", "yes but make it two", "ok, how long will it take?", "yes?", "don't place it", "do not order it", "not yet", "wait", "ok wait", "make it two", "nahi",
-    "mat karo", "yes and add a coke", "yes no", "cancel", "place it at my office", "sure, but less spicy", "thanks", "the order", "good", "ok change it", "yes for 3"])("rejects %j", (t) => expect(isYes(t)).toBe(false));
+    "mat karo", "yes and add a coke", "yes no", "cancel", "place it at my office", "sure, but less spicy", "thanks", "the order", "good", "ok change it", "yes for 3",
+    "haan lekin do kar do", "haan par kam teekha", "abhi nahi", "rehne do", "cancel kar do", "ek aur kar do", "haan kitna time lagega", "do", "accha", "order mat karo",
+    "हाँ लेकिन दो कर दो", "नहीं", "मत करो", "कैंसिल कर दो", "ठीक नहीं है", "रहने दो", "कितना टाइम लगेगा", "अभी नहीं"])("rejects %j", (t) => expect(isYes(t)).toBe(false));
 
   it("accepts a number only when it is the total", () => {
     expect(isYes("Yes, confirm ₹2,500", 2500)).toBe(true);
     expect(isYes("yes, 2", 2500)).toBe(false);
   });
+});
+
+describe("isQuestion", () => {
+  it.each(["how long?", "how long will it take", "what is in it", "is it spicy", "kitna time lagega", "isme peanut hai kya", "kab tak aayega", "कितना टाइम लगेगा", "इसमें क्या है"])("accepts %j", (t) => expect(isQuestion(t)).toBe(true));
+  it.each(["yes", "make it two", "haan kar do", "something less spicy", "nahi, kya bakwas hai", "no, whatever", "ek aur", "हाँ कर दो"])("rejects %j", (t) => expect(isQuestion(t)).toBe(false));
+});
+
+describe("wantsSuggestion", () => {
+  it.each(["what should I eat now?", "Suggest a dinner for right now", "abhi kya khaun", "you pick", "tum hi batao", "क्या खाऊं", "Surprise me!"])("accepts %j", (t) => expect(wantsSuggestion(t)).toBe(true));
+  it.each(["something nice", "I'm hungry", "bhook lagi hai", "make it two", "a light lunch", "what is in it"])("rejects %j", (t) => expect(wantsSuggestion(t)).toBe(false));
+});
+
+it("previews again for a spoken question, which has no question mark", () => {
+  const shown = [user("dosa"), genie("₹240. Shall I order?", preview())];
+  expect(readTurn([...shown, user("kitna time lagega")])).toMatchObject({ approved: null, previewFirst: true });
+  expect(readTurn([...shown, user("हाँ, ऑर्डर कर दो")]).approved?.confirmationId).toBe("conf_1");
+  expect(readTurn([...shown, user("हाँ लेकिन दो कर दो")]).approved).toBeNull();
 });
 
 describe("place_order gate", () => {

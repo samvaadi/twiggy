@@ -60,14 +60,15 @@ Twiggy/                      own git repo (NOT the home-folder repo at C:\Users\
 │  ├─ src/app.ts / server.ts createApp(db) builds the Express app; server.ts seeds an empty database and starts listening
 │  ├─ drizzle/               generated SQL migrations (run `npm run db:generate -w apps/api` after schema changes)
 │  └─ test/                  vitest + supertest, in-memory PGlite
-├─ evals/                    agent.ts (tool-calling loop, provider fallback), compare-models.ts, FAILURES.md; results/ is gitignored
+├─ evals/                    run.ts (all 40 intents through Genie), agent.ts and compare-models.ts (older loop, for comparing models), FAILURES.md; results/ is gitignored
 ├─ neon.ts                   Neon tooling config only
 ├─ render.yaml               Render blueprint
 └─ apps/web/                 Genie, Next.js 16 (App Router), deploys to Vercel with root directory apps/web
-   ├─ lib/genie/             the agent, no Next.js imports so evals can use it: agent.ts (runGenie), policy.ts (yes detection, place_order gate), prompt.ts, providers.ts (LLM fallback), results.ts
+   ├─ lib/genie/             the agent, no Next.js imports so evals can use it: agent.ts (runGenie), policy.ts (yes, question and suggestion detection, place_order gate), language.ts (reply language), daytime.ts (meal by Indian time), prompt.ts, providers.ts (LLM fallback), results.ts
+   ├─ lib/useVoice.ts, speech.ts   Web Speech API: microphone, reading replies aloud
    ├─ lib/session.ts         httpOnly cookie that holds the API token
    ├─ app/api/               chat (streaming agent), twiggy/[...path] (proxy to the API, SSE included), auth/[action] (login, signup, guest, logout)
-   ├─ components/            Home, Chat, Message, ToolStep, PreviewCard, OrderCard, CartPanel, ProfilePage, AuthForm
+   ├─ components/            Home, Chat, VoiceControls, Message, ToolStep, PreviewCard, OrderCard, CartPanel, ProfilePage, AuthForm
    └─ test/                  policy tests, and the agent against the real API with a scripted LLM
 ```
 
@@ -78,7 +79,7 @@ npm run seed        # load the dataset (safe to rerun)
 npm run dev:api     # http://localhost:8080
 npm run dev:api:neon   # same, but on the live Neon database (.env.local)
 npm run dev:web     # http://localhost:3000, needs apps/web/.env
-npm test            # 158 API tests + 69 web tests
+npm test            # 158 API tests + 166 web tests
 npm run typecheck
 npm run evals       # all 40 intents, about 10 minutes; --ids 1,5 or --resume
 npm run compare-models -- gemini:<model> groq:<model>   # needs evals/.env and a running API
@@ -100,15 +101,38 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 ## Status: Day 2 done (Dec 24)
 - Search, menu, cart, preview/place/cancel, lazy order simulator, REST routes with SSE, MCP server with 13 tools. 156 passing tests.
 - **Deployed (Dec 24):** https://twiggy-api-i9v9.onrender.com on Render, with Neon project `autumn-field-19260093`. Live safety checks and SSE order tracking pass there.
-- **Evals so far:** Azure `gpt-4.1-mini` on the 13 distinct intents: 12/13, 0 violations. #9 ("jain food, gluten free") is open. Details: `evals/FAILURES.md`.
+- **First evals (older loop, `evals/agent.ts`):** Azure `gpt-4.1-mini` on the 13 distinct intents: 9/13, then 12/13 after fixes, 0 violations. Genie now passes #9, which failed then. Details: `evals/FAILURES.md`.
 - **LLM order:** Azure `gpt-4.1-mini`, then Gemini Flash-Lite, then Groq. The API and MCP server never call an LLM.
 
-## Status: Day 3, Genie live (Dec 25) at https://web-sand-two-31xgnrix73.vercel.app
-- Genie works locally: sign-up, login, guest, profile, MCP tokens, streaming chat with tool trace, live cart, preview and ₹2,000 cards, SSE order tracking. Checked in Chrome and with the real LLM.
+## Status: Day 3 done, Genie live (Dec 25) at https://web-sand-two-31xgnrix73.vercel.app
+- **Genie:** sign-up, login, guest, profile, MCP tokens, streaming chat with tool trace, live cart, preview and ₹2,000 cards, SSE order tracking, Hinglish.
 - Vercel installs only the web workspace, so `apps/web/tsconfig.json` leaves out `test/`; `tsconfig.test.json` checks everything.
-- Chat limits: `POST /api/me/chat-turn` (15 a minute, 200 a day per user, 2,000 a day overall).
-- Evals: `npm run evals` (`evals/run.ts`) runs all 40 intents through `runGenie()`. Result: 39/40, 0 violations. #34 fails because Hyderabad has no desserts in the dataset.
-- **Also open:** bonus features, the walkthrough answers in ARCHITECTURE.md, and checks in Cursor and Claude Desktop.
+- **LLM fallback:** if a provider sends nothing for 10 s or fails, `providers.ts` switches to the next one and skips the failed one for 60 s.
+- **Chat limits:** `POST /api/me/chat-turn` (15 a minute, 200 a day per user, 2,000 a day overall). Counts are in memory and reset on a restart. If the check itself fails, Genie still replies.
+- **Deployed:** commit `9c425ca` is live on Render and Vercel. The user has set up an Azure budget alert; it only sends emails and does not stop spending.
+- **Bonus features (Dec 26):** Hinglish and Hindi, voice, time-of-day suggestions. Group order and "your usual" were left out for now.
+- **Open:** the hidden-test rehearsal, the walkthrough section in ARCHITECTURE.md, and an order through Cursor or Claude Desktop. The list is in `handoff.md`.
+
+## Tests done and results
+| Check | Where | Result |
+|---|---|---|
+| `npm test`, typecheck, `next build` | local, Dec 26 | 158 API + 166 web tests pass |
+| Full eval, 40 intents, `gpt-4.1-mini` | local API, Dec 25 | 39/40, 0 violations, 3.4 tool calls on average, replies 1.9 s median and 3.0 s p95, $0.0082 per intent, $0.33 in total. This run includes the bonus features. Only #34 fails: the dataset has no desserts in Hyderabad |
+| Ask or act on the first message, 13 distinct intents | local, real LLM | 13/13 after prompt fixes, one attempt each |
+| Voice, with a scripted recogniser | local, Chrome, Dec 26 | speaking, drafts, errors, Hindi yes and reading aloud pass. Not tried with a real microphone |
+| Safety checks and SSE order tracking | live API, Dec 24 | all 9 pass; MCP Inspector lists the 13 tools |
+| Guest order from search to tracking | live site in Chrome, Dec 25 | pass; the cookie is httpOnly, secure and SameSite=Lax |
+| ₹2,280 order | live site, Dec 25 | no order before the second yes; cancelling works |
+| Chat limit | live API, Dec 25 | 15 calls allowed, the 16th gets 429; a second user is not affected; `/mcp` still works for the blocked user |
+| "something spicy under 300" after the deploy | live site, Dec 25 | search, add, preview, then asked before ordering, in 5.5 s |
+| Web-only install and build from a clean clone | local, Dec 25 | pass (this is what Vercel does) |
+
+**Not tested yet:** Hinglish on the live site (works locally with the real LLM), email sign-up and MCP token creation on the live site, the two daily chat limits live, a full order through Cursor or Claude Desktop.
+
+**Useful to repeat:**
+- After changing `prompt.ts` or `policy.ts`: `npm test`, then `npm run evals -- --ids 1,5,6,9,34`, then the full eval if those look right.
+- After a push: call `/health`, then test something that only the new version has. `/health` alone also passes on the old version.
+- After changing the web app's dependencies or tsconfig: build from a clean clone that installs only the web workspace.
 
 ## Design decisions (do not break these)
 - **Safety lives in server code.** Every cart change, preview and placement re-checks diet and allergens with `checkDish()`
@@ -135,6 +159,8 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - **No real ids in tool descriptions:** models copy examples (see `evals/FAILURES.md`).
 - **Inputs are repaired, then strict** (`src/mcp/args.ts`): unknown arguments are errors, never ignored.
 - **In Genie, code decides consent** (`policy.ts`): `place_order` exists only after a preview in the last reply plus a clear yes; id and `high_value_ack` never come from the model; a cart change forces `preview_order`.
+- **Reply language and "you choose" requests are detected in code** (`language.ts`, `wantsSuggestion()`): `gpt-4.1-mini` answered Hinglish in English, and asked instead of suggesting, when only the prompt said so.
+- **Voice only produces chat messages.** Never open the microphone automatically or while Genie is speaking: it could hear its own "shall I order?".
 - **Inside `db.transaction`, use only `tx`.** Using `ctx.db` there hangs PGlite.
 - **`get_menu` works for any city** but reports `can_order: false`; `add_to_cart` refuses with `OUT_OF_CITY`.
 
@@ -147,7 +173,7 @@ Node 24, TypeScript 7, Express 5 (async errors go to the error handler automatic
 - "make it two" with an empty cart → ask a clarifying question.
 
 ## Gotchas
-- After a push, check that the change is live on Render: no deploy was seen in the 5 minutes after the Dec 24 push. The free plan also sleeps after 15 minutes without traffic.
+- After a push, check that the change is live on Render: deploys did not show up right away on Dec 24 and 25. The free plan also sleeps after 15 minutes without traffic.
 - Port 8080 is sometimes taken by a local Apache server. Start the API with another `PORT` and set `API_URL` in `apps/web/.env` to match.
 - Azure allows 100K tokens a minute and one Genie turn uses 4K to 15K, so run evals with at most 2 in parallel.
 - Real LLM keys go in `evals/.env`, never in `evals/.env.example`, which is committed.

@@ -3,15 +3,28 @@
  * whether the user agreed, and whether Genie may ask another question.
  */
 import type { UIMessage } from "ai";
+import { type Meal, mealNamed } from "./daytime";
 import { messageText, NOT_SENT, type ToolRun, toolRuns } from "./results";
 
-/** Any one of these is a yes, provided every other word in the message is harmless filler. */
-const YES = new Set(("yes yeah yea yep yup ya yess yesss ok okay okey sure confirm confirmed proceed absolutely definitely "
-  + "haan haa han ha haanji hanji ji bilkul chalega karo kardo kar mangwao mangao हाँ हां हा जी ठीक करो कर बिल्कुल").split(" "));
-const YES_PHRASE = /\b(go ahead|do it|(place|order|book) (it|this|that|now)|place (the |my |this )?order|looks (good|great|fine|perfect)|sounds (good|great)|(theek|thik) hai)\b/;
-const FILLER = new Set(("please pls plz place the my this that it order now go ahead do looks look sounds good great fine perfect all correct right "
-  + "thanks thank you genie i book for me and total amount of rs inr rupees "
-  + "theek thik hai h do na de dijiye dena lo mera bhai है दो दीजिए ऑर्डर").split(" "));
+/** Hindi vowel signs can be typed in more than one way, so the lists and the message go through the same normalisation. */
+const wordSet = (list: string) => new Set(list.normalize("NFC").split(" "));
+
+/**
+ * Any one of these is a yes, provided every other word in the message is harmless filler.
+ * Speech recognition set to Hindi writes English words in Devanagari ("यस", "ओके", "कन्फर्म").
+ */
+const YES = wordSet("yes yeah yea yep yup ya yess yesss ok okay okey sure confirm confirmed proceed absolutely definitely "
+  + "haan haa han ha haanji hanji ji bilkul chalega karo kardo kar kardijiye karde mangwao mangao mangwado mangado mangwa manga bhejo bhej bhejdo "
+  + "हाँ हां हा हाँजी हांजी जी ठीक करो कर करें कीजिए कीजिये करिए बिल्कुल बिलकुल चलेगा मंगवाओ मँगवाओ मंगाओ मंगवा मंगा भेजो भेज यस ओके ओक कन्फर्म कंफर्म श्योर");
+const YES_PHRASE = /\b(go ahead|do it|(place|order|book) (it|this|that|now)|place (the |my |this )?order|looks (good|great|fine|perfect)|sounds (good|great)|(theek|thik|sahi) hai)\b/;
+const FILLER = wordSet("please pls plz place the my this that it order now go ahead do looks look sounds good great fine perfect all correct right "
+  + "thanks thank you genie i book for me and total amount of rs inr rupees rupaye rupay "
+  + "theek thik sahi hai h do na de dijiye dena lo mera bhai yaar yeh ye isko ise abhi "
+  + "है हैं दो दे दीजिए दीजिये दिजिए सही मेरा भाई यह ये इसे इसको अभी ऑर्डर आर्डर प्लीज़ प्लीज रुपये रुपए");
+
+/** Lower-case words with single spaces, and numbers without their commas. */
+const plain = (text: string) =>
+  text.toLowerCase().normalize("NFC").replace(/(\d),(?=\d)/g, "$1").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 
 /**
  * True only for a clear yes. Anything else in the message ("yes but make it two", "ok, how long?")
@@ -19,12 +32,29 @@ const FILLER = new Set(("please pls plz place the my this that it order now go a
  */
 export function isYes(text: string, total?: number): boolean {
   if (/[?？]/.test(text)) return false;
-  const clean = text.toLowerCase().normalize("NFC").replace(/(\d),(?=\d)/g, "$1").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  const clean = plain(text);
   if (!clean) return /👍|✅|👌/u.test(text);
   const words = clean.split(" ");
   if (!words.some((w) => YES.has(w)) && !YES_PHRASE.test(clean)) return false;
   return words.every((w) => YES.has(w) || FILLER.has(w) || (total !== undefined && w === String(total)));
 }
+
+const QUESTION_START = /^(ok |okay |and |but |so )?(how|what|when|where|which|why|who|is|are|does|will)\b/;
+const QUESTION_WORDS = wordSet("kitna kitne kitni kab kahan kaha kya kyun kyu kaun kaunsa kaunsi कितना कितने कितनी कब कहाँ कहां क्या क्यों कौन कौनसा कौनसी");
+const NO_WORDS = wordSet("no nope nahi nahin nai mat नहीं नही मत ना");
+
+/** Speech recognition leaves out question marks, and so do many people typing Hinglish ("kitna time lagega"). */
+export function isQuestion(text: string): boolean {
+  if (/[?？]/.test(text)) return true;
+  const clean = plain(text);
+  const words = clean.split(" ");
+  return !words.some((w) => NO_WORDS.has(w)) && (QUESTION_START.test(clean) || words.some((w) => QUESTION_WORDS.has(w)));
+}
+
+const SUGGEST = /\b(suggest|recommend|surprise me|what (should|can|do|shall) (i|we) (eat|have|order|get)|(you|u) (pick|choose|decide)|kya (khau|khaun|khaaun|khaaye|khaye|khayen|khaen|mangwau|mangwaun|mangwaye|order karu|order karun|order karoon)|(tum|aap) (hi )?(batao|bata do|bataiye|choose karo|decide karo))\b|क्या (खाऊँ|खाऊं|खाएं|खाएँ|खाये|मंगवाऊं|मंगाऊं)|सुझाव|सजेस्ट|रिकमेंड/u;
+
+/** The user leaves the choice to Genie ("what should I eat now"), which is a reason to act and not to ask. */
+export const wantsSuggestion = (text: string): boolean => SUGGEST.test(plain(text));
 
 /** What the "Review order" buttons send. Handled in code, so the reply always comes from a fresh preview. */
 export const PREVIEW_REQUEST = "Show me the order preview";
@@ -61,6 +91,10 @@ export interface Turn {
   awaiting: Pending | null;
   /** The user pressed "Review order", or asked something about the waiting preview ("how long will it take?"). */
   previewFirst: boolean;
+  /** The user asked Genie to choose. */
+  suggest: boolean;
+  /** The meal the user named, if any. */
+  meal?: Meal;
   /** Genie's last message was already a question, so it must act now. */
   alreadyAsked: boolean;
 }
@@ -75,7 +109,9 @@ export function readTurn(messages: UIMessage[]): Turn {
   return {
     approved: yes ? pending : null,
     awaiting: pending && !yes ? pending : null,
-    previewFirst: last?.role === "user" && (messageText(last) === PREVIEW_REQUEST || (!!pending && /[?？]/.test(messageText(last)))),
+    previewFirst: last?.role === "user" && (messageText(last) === PREVIEW_REQUEST || (!!pending && isQuestion(messageText(last)))),
+    suggest: last?.role === "user" && wantsSuggestion(messageText(last)),
+    meal: last?.role === "user" ? mealNamed(messageText(last)) : undefined,
     alreadyAsked: !pending && onlyLooked && /\?/.test(messageText(lastReply)),
   };
 }

@@ -43,6 +43,12 @@ The agent (`apps/web/lib/genie`) connects to `/mcp` with the user's token, like 
 
 **Ask or act.** Genie acts when the request gives any hint (dish, cuisine, taste, meal, diet or price), because the profile answers the rest and the user can still say no to the preview. It asks one question when there is no hint, when "make it two" meets an empty cart, or when a dish or restaurant is unknown or refused. The model makes this choice from the instructions. Code detects that Genie's last message was already a question and tells it to act.
 
+**Hinglish and Hindi.** Code decides two things here, because the model was unreliable at them. `isYes()` knows yes in English, Hinglish and Devanagari, including English words as Hindi speech recognition spells them ("यस", "कन्फर्म"); any other word, such as "lekin" or "nahi", means it is not a yes. `language.ts` picks the reply language from the newest message that shows one, so pressing the English "Yes" button does not switch a Hinglish chat to English.
+
+**Time of day.** `daytime.ts` maps Indian time to a meal and the dishes that suit it. A meal the user names wins over the clock (`mealNamed()`), and the time alone is never a reason to order. `wantsSuggestion()` detects requests such as "what should I eat now", and then Genie must act instead of asking.
+
+**Voice.** `useVoice.ts` wraps the browser's Web Speech API. Heard words become an ordinary chat message, so voice adds no new path to an order. Speech stops before the microphone opens, so Genie cannot hear its own "shall I order?". If recognition breaks off halfway, or the user had already typed something, the words go into the message box and are not sent. Spoken questions have no question mark, so `isQuestion()` also recognises question words.
+
 **Live state.** Each turn starts with the current profile and cart, because the user can also edit the cart in the side panel.
 
 **LLM fallback.** When a provider fails or gives no output within 10 seconds, the next one in `LLM_CHAIN` gets the call, and the failed one is tried last for a minute. The history is adapted for each provider: Groq rejects reasoning text, and Gemini needs a signature on tool calls made by other models.

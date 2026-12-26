@@ -56,3 +56,18 @@ Still weak: "swap the paneer for something less spicy" can return another size o
 **#34, "a dessert under 150" in Hyderabad:** the dataset has no desserts there at any price. Genie said none was available, then offered "desserts slightly above ₹150" without checking that any existed. The user agreed, the second search was empty too, and Genie asked another question.
 
 The request cannot be met, so the refusal is right. Offering something it had not found is a fault, and it stays counted as a failure. Not fixed yet: Genie should offer only what a search has returned.
+
+## 6. A regression caught by the eval (25 Dec, bonus features)
+
+**#4, "something nice":** after adding time-of-day suggestions, Genie previewed a Pav Bhaji instead of asking what the user wanted. The new prompt rule "when they leave the choice to you, do not ask" was sent on every turn, and the model applied it to a vague request too.
+
+**Change:** code now detects a real suggestion request (`wantsSuggestion()`), and the rule is sent only on those turns. Afterwards "something nice" got a question at five different times of day, and "what should I eat now" still got a dish.
+
+Found in the same work, by manual runs with `gpt-4.1-mini`:
+
+| What happened | Change |
+|---|---|
+| Hinglish and Hindi requests were often answered in English | `language.ts` picks the reply language in code and the prompt states it |
+| "Ek aur kar do" (one more) added two portions | The prompt says to add 1. Correct on the one retry. |
+
+Still weak: "a filling dinner please" in the morning can still return idli.

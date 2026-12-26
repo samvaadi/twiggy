@@ -5,6 +5,7 @@
 import { createMCPClient, type ListToolsResult, type MCPClient } from "@ai-sdk/mcp";
 import { convertToModelMessages, isStepCount, streamText, type ToolSet, type UIMessage } from "ai";
 import type { CartOutput } from "../../../api/src/schemas";
+import { replyLanguage } from "./language";
 import { owesPreview, type Pending, readTurn } from "./policy";
 import { buildInstructions, type Profile } from "./prompt";
 import type { Model } from "./providers";
@@ -20,7 +21,7 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-export interface GenieOptions { messages: UIMessage[]; token: string; apiUrl: string; model: Model; abortSignal?: AbortSignal }
+export interface GenieOptions { messages: UIMessage[]; token: string; apiUrl: string; model: Model; abortSignal?: AbortSignal; /** For tests. */ now?: Date }
 
 /** The tool list is the same for every user, so it is fetched once per server and reused. */
 interface Handshake { at: number; init: MCPClient["initializeResult"]; tools: ListToolsResult }
@@ -96,7 +97,7 @@ export function compact(messages: UIMessage[]): UIMessage[] {
   }));
 }
 
-export async function runGenie({ messages, token, apiUrl, model, abortSignal }: GenieOptions) {
+export async function runGenie({ messages, token, apiUrl, model, abortSignal, now = new Date() }: GenieOptions) {
   // These reject a bad token before anything is spent on an LLM. The cart is read every turn because the user can
   // also change it in the cart panel, which the chat history does not show.
   const [{ profile }, cart, mcp] = await Promise.all([
@@ -113,7 +114,7 @@ export async function runGenie({ messages, token, apiUrl, model, abortSignal }: 
   try {
     return streamText({
       model, tools, abortSignal,
-      instructions: buildInstructions(profile, cart, init.instructions, turn),
+      instructions: buildInstructions(profile, cart, init.instructions, turn, now, replyLanguage(messages)),
       messages: await convertToModelMessages(compact(messages), { tools, ignoreIncompleteToolCalls: true }),
       temperature: 0,
       maxRetries: 1,

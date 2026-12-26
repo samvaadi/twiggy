@@ -3,12 +3,14 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call } from "@/lib/client";
-import { toolRuns } from "@/lib/genie/results";
+import { mealAt, MEALS } from "@/lib/genie/daytime";
+import { messageText, toolRuns } from "@/lib/genie/results";
 import type { Cart, GenieMessage, Me } from "@/lib/types";
+import { useVoice } from "@/lib/useVoice";
 import { CartPanel } from "./CartPanel";
 import { Message } from "./Message";
+import { MicButton, VoiceBar } from "./VoiceControls";
 
-const STARTERS = ["Something spicy under ₹300 in 30 minutes", "A light lunch", "Kuch teekha, do logon ke liye", "A dessert under ₹150"];
 const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "remove_from_cart", "clear_cart", "place_order"]);
 
 /** The route sends its errors as JSON. */
@@ -22,11 +24,14 @@ function errorText(e: Error): string {
 
 export function Chat({ me, initial, onSettled }: { me: Me; initial: GenieMessage[]; onSettled: (m: GenieMessage[]) => void }) {
   const [input, setInput] = useState("");
+  const [meal] = useState(() => MEALS[mealAt(new Date())]);
   const [cart, setCart] = useState<Cart | null>(null);
   const [cartError, setCartError] = useState("");
   const transport = useMemo(() => new DefaultChatTransport<GenieMessage>({ api: "/api/chat" }), []);
+  const speak = useRef((_: string) => {});
   const { messages, sendMessage, status, stop, error, regenerate } = useChat<GenieMessage>({
     messages: initial, transport, throttle: 40,
+    onFinish: ({ message, isAbort, isDisconnect, isError }) => { if (!isAbort && !isDisconnect && !isError) speak.current(messageText(message)); },
     onError: (e) => { if (e.message.includes('"UNAUTHORIZED"')) window.location.assign("/login"); },
   });
   const busy = status === "submitted" || status === "streaming";
@@ -56,11 +61,18 @@ export function Chat({ me, initial, onSettled }: { me: Me; initial: GenieMessage
   const send = (text: string) => {
     if (busy || !text.trim()) return;
     following.current = true;
+    voice.hush();
     void sendMessage({ text: text.trim() });
   };
+  // Spoken words are sent at once, unless they were cut off or belong to a message the user was already typing.
+  const voice = useVoice((text, complete) => {
+    if (complete && !busy && !input.trim()) send(text);
+    else setInput((typed) => `${typed.trimEnd()} ${text}`.trim());
+  });
+  speak.current = voice.speak;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || voice.listening) return;
     send(input);
     setInput("");
   };
@@ -75,8 +87,8 @@ export function Chat({ me, initial, onSettled }: { me: Me; initial: GenieMessage
           {!messages.length && (
             <div className="empty">
               <h1>Hungry, {me.user.isEval ? "friend" : me.user.name.split(" ")[0]}?</h1>
-              <p>Tell Genie a dish, a mood or a budget. Your diet and allergies are always applied.</p>
-              <div className="chips">{STARTERS.map((s) => <button key={s} type="button" className="chip" onClick={() => send(s)}>{s}</button>)}</div>
+              <p>{meal.greeting} Tell Genie a dish, a mood or a budget. Your diet and allergies are always applied.</p>
+              <div className="chips">{meal.starters.map((s) => <button key={s} type="button" className="chip" onClick={() => send(s)}>{s}</button>)}</div>
             </div>
           )}
           {messages.map((m, i) => (
@@ -88,9 +100,10 @@ export function Chat({ me, initial, onSettled }: { me: Me; initial: GenieMessage
           )}
         </div>
         <form className="composer" onSubmit={submit}>
-          <textarea aria-label="Message Genie" rows={1} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} placeholder="What do you feel like eating?" autoFocus />
-          {busy ? <button type="button" onClick={() => void stop()}>Stop</button> : <button className="primary" disabled={!input.trim()}>Send</button>}
+          <textarea aria-label="Message Genie" rows={1} maxLength={2000} value={voice.listening ? `${input} ${voice.interim}`.trimStart() : input} readOnly={voice.listening} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} placeholder={voice.listening ? "Say what you feel like eating" : "What do you feel like eating?"} autoFocus />
+          {busy ? <button type="button" onClick={() => void stop()}>Stop</button> : <><MicButton voice={voice} /><button className="primary" disabled={voice.listening || !input.trim()}>Send</button></>}
         </form>
+        <VoiceBar voice={voice} />
       </section>
       <CartPanel cart={cart} error={cartError} busy={busy} change={changeCart} send={send} />
     </main>
