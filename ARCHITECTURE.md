@@ -8,7 +8,7 @@ Genie web app (apps/web) ────────────┤                
 ```
 
 One Node process (`apps/api`) serves the REST API and the MCP server. Both are thin layers over `src/services`, so a rule cannot hold in one and be missing from the other. `src/domain` holds pure rules with no database access. The database is Neon Postgres when `DATABASE_URL` is set, and embedded PGlite otherwise.
-[Twiggy & Genie Architecture](./path-to-your-image.png)
+[Twiggy & Genie Architecture](https://github.com/samvaadi/twiggy/blob/main/Screenshot%202026-12-26%20235332.png)
 
 
 
